@@ -3,7 +3,6 @@ import { invoke } from '@tauri-apps/api/core';
 import {
   BadgeCheck,
   CheckCheck,
-  Compass,
   Film,
   LayoutGrid,
   LogOut,
@@ -20,6 +19,7 @@ import {
 } from 'lucide-react';
 import { LoginView } from './components/LoginView';
 import { PrivacyDrawer } from './components/PrivacyDrawer';
+import appIcon from './assets/app-icon.png';
 import type { ChatDialog, ChatMessage, PrivacySnapshot, StoredSession } from './types';
 
 const FOLDERS = [
@@ -185,9 +185,7 @@ export function App() {
         <div className="sidebar-top">
           <div className="brand-bar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className="brand-mini-icon">
-                <Compass size={19} />
-              </div>
+              <img src={appIcon} alt="Rubika" className="brand-mini-icon" style={{ background: 'transparent' }} />
               <div>
                 <div style={{ fontWeight: 800, fontSize: '1rem' }}>روبیکا</div>
                 <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>

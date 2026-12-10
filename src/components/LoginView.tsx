@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { ArrowLeft, Compass, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Sparkles } from 'lucide-react';
+import appIcon from '../assets/app-icon.png';
 import type { AuthStepResponse, ChatDialog } from '../types';
 
 interface Props {
@@ -67,9 +68,7 @@ export function LoginView({ onAuthenticated }: Props) {
     <div className="auth-stage">
       <div className="auth-card">
         <div className="auth-brand">
-          <div className="rubika-logo-badge">
-            <Compass size={28} />
-          </div>
+          <img src={appIcon} alt="Rubika" className="rubika-logo-badge" style={{ background: 'transparent' }} />
           <div>
             <div style={{ fontSize: '1.26rem', fontWeight: 800 }}>روبیکا دسکتاپ (نسخه حریم خصوصی)</div>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 3 }}>

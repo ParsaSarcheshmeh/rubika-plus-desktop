@@ -1,43 +1,44 @@
 :root {
   --rubika-primary: #1e88e5;
-  --rubika-accent: #00bfa5;
-  --rubika-soft: rgba(30, 136, 229, 0.12);
-  --bg-shell: #f1f4f9;
+  --rubika-deep: #1565c0;
+  --rubika-accent: #00a896;
+  --rubika-soft: rgba(30, 136, 229, 0.11);
+  --bg-shell: #f2f4f8;
   --bg-panel: #ffffff;
-  --bg-panel-alt: #f6f8fc;
-  --bg-chat-canvas: #e8eef6;
+  --bg-panel-alt: #f6f8fb;
+  --bg-chat-canvas: #e7edf5;
   --bg-bubble-in: #ffffff;
-  --bg-bubble-out: #dceeff;
-  --bg-hover: rgba(30, 136, 229, 0.08);
-  --bg-active: rgba(30, 136, 229, 0.14);
+  --bg-bubble-out: #dcecff;
+  --bg-hover: rgba(0, 0, 0, 0.04);
+  --bg-active: rgba(30, 136, 229, 0.12);
   --text-primary: #131c2b;
   --text-secondary: #58667e;
   --text-muted: #8a97ad;
-  --border-subtle: rgba(19, 28, 43, 0.08);
-  --shadow-soft: 0 8px 28px rgba(15, 35, 68, 0.08);
-  --shadow-bubble: 0 2px 8px rgba(15, 35, 68, 0.06);
-  --spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --border-subtle: rgba(19, 28, 43, 0.09);
+  --shadow-soft: 0 4px 18px rgba(15, 35, 68, 0.08);
+  --shadow-bubble: 0 1px 3px rgba(15, 35, 68, 0.08);
+  --snap: cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 [data-theme='dark'] {
   --rubika-primary: #42a5f5;
+  --rubika-deep: #1e88e5;
   --rubika-accent: #1de9b6;
-  --rubika-soft: rgba(66, 165, 245, 0.14);
-  --bg-shell: #0b111c;
-  --bg-panel: #121b2b;
-  --bg-panel-alt: #182337;
+  --rubika-soft: rgba(66, 165, 245, 0.13);
+  --bg-shell: #0d131d;
+  --bg-panel: #131c2b;
+  --bg-panel-alt: #182336;
   --bg-chat-canvas: #0a1019;
-  --bg-bubble-in: #182438;
-  --bg-bubble-out: #14365c;
+  --bg-bubble-in: #1a2538;
+  --bg-bubble-out: #17385c;
   --bg-hover: rgba(255, 255, 255, 0.05);
-  --bg-active: rgba(66, 165, 245, 0.16);
+  --bg-active: rgba(66, 165, 245, 0.15);
   --text-primary: #ecf2fc;
   --text-secondary: #98a9c4;
   --text-muted: #657794;
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --shadow-soft: 0 10px 32px rgba(0, 0, 0, 0.42);
-  --shadow-bubble: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --shadow-soft: 0 6px 24px rgba(0, 0, 0, 0.42);
+  --shadow-bubble: 0 1px 4px rgba(0, 0, 0, 0.32);
 }
 
 * {
@@ -67,25 +68,39 @@ body,
   border-radius: 99px;
 }
 
-@keyframes fadeSlideUp {
+@keyframes msgSnapOut {
   from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.985);
+    transform: translateX(10px);
   }
   to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateX(0);
   }
 }
 
-@keyframes drawerSlide {
+@keyframes msgSnapIn {
   from {
-    opacity: 0;
-    transform: translateX(-28px);
+    transform: translateX(-10px);
   }
   to {
-    opacity: 1;
     transform: translateX(0);
+  }
+}
+
+@keyframes drawerSlideEdge {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sheetSnap {
+  from {
+    transform: translateY(6px);
+  }
+  to {
+    transform: translateY(0);
   }
 }
 
@@ -95,10 +110,7 @@ body,
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(30, 136, 229, 0.18), transparent 44%),
-    radial-gradient(circle at 80% 80%, rgba(0, 191, 165, 0.14), transparent 45%),
-    var(--bg-shell);
+  background: var(--bg-shell);
 }
 
 .auth-card {
@@ -106,29 +118,28 @@ body,
   max-width: 440px;
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
-  border-radius: 26px;
-  padding: 32px;
+  border-radius: 20px;
+  padding: 30px;
   box-shadow: var(--shadow-soft);
-  animation: fadeSlideUp 0.45s var(--spring) both;
+  animation: sheetSnap 0.18s var(--snap) both;
 }
 
 .auth-brand {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
 .rubika-logo-badge {
-  width: 52px;
-  height: 52px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, #1e88e5, #00bfa5);
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  background: var(--rubika-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #fff;
-  box-shadow: 0 10px 22px rgba(30, 136, 229, 0.28);
   flex-shrink: 0;
 }
 
@@ -136,8 +147,8 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  border-radius: 14px;
+  padding: 9px 12px;
+  border-radius: 11px;
   background: var(--rubika-soft);
   color: var(--rubika-primary);
   font-size: 0.78rem;
@@ -155,8 +166,8 @@ body,
 
 .rubika-input {
   width: 100%;
-  padding: 12px 14px;
-  border-radius: 14px;
+  padding: 11px 14px;
+  border-radius: 12px;
   border: 1.5px solid var(--border-subtle);
   background: var(--bg-panel-alt);
   color: var(--text-primary);
@@ -164,20 +175,19 @@ body,
   font-size: 0.94rem;
   outline: none;
   margin-bottom: 14px;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.15s ease;
 }
 
 .rubika-input:focus {
   border-color: var(--rubika-primary);
-  box-shadow: 0 0 0 3px var(--rubika-soft);
 }
 
 .btn-primary {
   width: 100%;
   border: none;
-  border-radius: 14px;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, #1e88e5, #00bfa5);
+  border-radius: 12px;
+  padding: 11px 16px;
+  background: var(--rubika-primary);
   color: #fff;
   font-family: inherit;
   font-size: 0.92rem;
@@ -187,24 +197,25 @@ body,
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 8px 18px rgba(30, 136, 229, 0.26);
-  transition: transform 0.2s var(--spring-bounce), filter 0.2s ease;
+  transition: background-color 0.14s ease, transform 0.1s var(--snap);
 }
 
 .btn-primary:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.05);
+  background: var(--rubika-deep);
+}
+.btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .btn-ghost {
   width: 100%;
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: 11px 14px;
+  border-radius: 12px;
+  padding: 10px 14px;
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
   margin-top: 10px;
@@ -218,9 +229,9 @@ body,
 .auth-error {
   margin-bottom: 12px;
   padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(231, 76, 60, 0.12);
-  color: #e74c3c;
+  border-radius: 10px;
+  background: rgba(214, 48, 49, 0.1);
+  color: #d63031;
   font-size: 0.8rem;
 }
 
@@ -256,8 +267,8 @@ body,
 .brand-mini-icon {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #1e88e5, #00bfa5);
+  border-radius: 10px;
+  background: var(--rubika-primary);
   color: #fff;
   display: flex;
   align-items: center;
@@ -282,7 +293,7 @@ body,
 .icon-btn {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
+  border-radius: 10px;
   border: none;
   background: transparent;
   color: var(--text-secondary);
@@ -290,11 +301,15 @@ body,
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.1s var(--snap);
 }
 
 .icon-btn:hover {
   background: var(--bg-hover);
   color: var(--rubika-primary);
+}
+.icon-btn:active {
+  transform: scale(0.92);
 }
 
 .search-box {
@@ -303,7 +318,7 @@ body,
   gap: 8px;
   background: var(--bg-panel-alt);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 8px 12px;
   color: var(--text-muted);
 }
@@ -330,7 +345,7 @@ body,
 .mode-pill {
   border: 1px solid transparent;
   background: transparent;
-  border-radius: 11px;
+  border-radius: 10px;
   padding: 7px 6px;
   font-family: inherit;
   font-size: 0.76rem;
@@ -341,14 +356,13 @@ body,
   align-items: center;
   justify-content: center;
   gap: 5px;
-  transition: all 0.22s var(--spring);
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .mode-pill.active {
   background: var(--bg-panel);
   color: var(--rubika-primary);
   border-color: var(--border-subtle);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 .folder-tabs {
@@ -369,11 +383,11 @@ body,
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.22s var(--spring);
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .folder-pill.active {
-  background: linear-gradient(135deg, #1e88e5, #00bfa5);
+  background: var(--rubika-primary);
   color: #fff;
 }
 
@@ -387,14 +401,17 @@ body,
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 10px 11px;
-  border-radius: 16px;
+  padding: 9px 11px;
+  border-radius: 12px;
   cursor: pointer;
-  transition: background 0.18s ease;
+  transition: background-color 0.14s ease, transform 0.1s var(--snap);
 }
 
 .dialog-row:hover {
   background: var(--bg-hover);
+}
+.dialog-row:active {
+  transform: scale(0.99);
 }
 
 .dialog-row.active {
@@ -402,9 +419,9 @@ body,
 }
 
 .avatar-circle {
-  width: 46px;
-  height: 46px;
-  border-radius: 16px;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
   color: #fff;
   font-weight: 800;
   display: flex;
@@ -418,11 +435,11 @@ body,
   position: absolute;
   bottom: -1px;
   left: -1px;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: #00bfa5;
-  border: 2.5px solid var(--bg-panel);
+  border: 2px solid var(--bg-panel);
 }
 
 .unread-badge {
@@ -443,67 +460,58 @@ body,
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background-color: var(--bg-chat-canvas);
-  background-image:
-    radial-gradient(rgba(30, 136, 229, 0.08) 1.2px, transparent 1.2px),
-    radial-gradient(rgba(0, 191, 165, 0.06) 1.2px, transparent 1.2px);
-  background-size: 30px 30px;
-  background-position: 0 0, 15px 15px;
+  background: var(--bg-chat-canvas);
 }
 
 .chat-header {
   padding: 12px 20px;
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(16px);
+  background: var(--bg-panel);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-[data-theme='dark'] .chat-header {
-  background: rgba(18, 27, 43, 0.85);
-}
-
 .messages-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
 
 .msg-row {
   display: flex;
   flex-direction: column;
   max-width: 72%;
-  animation: fadeSlideUp 0.28s var(--spring) both;
 }
 
 .msg-row.outgoing {
   align-self: flex-start;
+  animation: msgSnapOut 0.15s var(--snap) both;
 }
 
 .msg-row.incoming {
   align-self: flex-end;
+  animation: msgSnapIn 0.15s var(--snap) both;
 }
 
 .msg-bubble {
   padding: 10px 14px 8px;
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: var(--shadow-bubble);
   user-select: text;
 }
 
 .msg-row.outgoing .msg-bubble {
   background: var(--bg-bubble-out);
-  border-bottom-right-radius: 6px;
+  border-bottom-right-radius: 5px;
 }
 
 .msg-row.incoming .msg-bubble {
   background: var(--bg-bubble-in);
-  border-bottom-left-radius: 6px;
+  border-bottom-left-radius: 5px;
 }
 
 .msg-sender {
@@ -517,7 +525,7 @@ body,
   padding: 5px 10px;
   border-right: 3px solid var(--rubika-primary);
   background: var(--rubika-soft);
-  border-radius: 8px;
+  border-radius: 7px;
   font-size: 0.75rem;
   color: var(--text-secondary);
   margin-bottom: 6px;
@@ -559,16 +567,19 @@ body,
   display: flex;
   gap: 4px;
   margin-top: 4px;
-  opacity: 0;
-  transition: opacity 0.18s ease;
+  transform: scale(0.92);
+  transform-origin: top center;
+  visibility: hidden;
+  transition: transform 0.12s var(--snap);
 }
 
 .msg-row:hover .quick-react-bar {
-  opacity: 1;
+  visibility: visible;
+  transform: scale(1);
 }
 
 .quick-react-btn {
-  border: none;
+  border: 1px solid var(--border-subtle);
   background: var(--bg-panel);
   border-radius: 99px;
   padding: 2px 6px;
@@ -578,23 +589,18 @@ body,
 }
 
 .composer-wrap {
-  padding: 12px 18px 16px;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(16px);
+  padding: 12px 18px 14px;
+  background: var(--bg-panel);
   border-top: 1px solid var(--border-subtle);
-}
-
-[data-theme='dark'] .composer-wrap {
-  background: rgba(18, 27, 43, 0.86);
 }
 
 .composer-input {
   flex: 1;
   border: 1.5px solid var(--border-subtle);
-  background: var(--bg-panel);
+  background: var(--bg-panel-alt);
   color: var(--text-primary);
-  border-radius: 16px;
-  padding: 11px 15px;
+  border-radius: 14px;
+  padding: 10px 14px;
   font-family: inherit;
   font-size: 0.92rem;
   outline: none;
@@ -605,23 +611,30 @@ body,
 }
 
 .send-fab {
-  width: 44px;
-  height: 44px;
-  border-radius: 15px;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
   border: none;
-  background: linear-gradient(135deg, #1e88e5, #00bfa5);
+  background: var(--rubika-primary);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  transition: background-color 0.14s ease, transform 0.1s var(--snap);
+}
+
+.send-fab:hover {
+  background: var(--rubika-deep);
+}
+.send-fab:active {
+  transform: scale(0.94);
 }
 
 .drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(5, 10, 22, 0.48);
-  backdrop-filter: blur(4px);
+  background: rgba(8, 12, 22, 0.42);
   z-index: 40;
   display: flex;
   justify-content: flex-end;
@@ -635,7 +648,7 @@ body,
   padding: 22px;
   overflow-y: auto;
   box-shadow: var(--shadow-soft);
-  animation: drawerSlide 0.32s var(--spring) both;
+  animation: drawerSlideEdge 0.18s var(--snap) both;
 }
 
 .stat-grid {
@@ -647,7 +660,7 @@ body,
 
 .stat-card {
   padding: 14px;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--bg-panel-alt);
   border: 1px solid var(--border-subtle);
 }
@@ -664,7 +677,7 @@ body,
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--bg-panel-alt);
   border: 1px solid var(--border-subtle);
   margin-bottom: 10px;
@@ -680,8 +693,8 @@ body,
 .host-tag {
   font-size: 0.7rem;
   padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(231, 76, 60, 0.1);
+  border-radius: 7px;
+  background: rgba(214, 48, 49, 0.1);
   color: #d63031;
   direction: ltr;
 }
@@ -693,7 +706,7 @@ body,
 
 .block-log-item {
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--bg-panel-alt);
   border: 1px solid var(--border-subtle);
   margin-top: 6px;
@@ -706,10 +719,11 @@ body,
   left: 20px;
   z-index: 60;
   padding: 10px 16px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--text-primary);
   color: var(--bg-panel);
   font-size: 0.82rem;
   font-weight: 600;
   box-shadow: var(--shadow-soft);
+  animation: sheetSnap 0.15s var(--snap) both;
 }
