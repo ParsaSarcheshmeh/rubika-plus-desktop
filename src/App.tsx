@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Smile,
   Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import { ChatInfoPanel } from './components/ChatInfoPanel';
@@ -111,6 +112,25 @@ function renderRichMessageText(
   });
 }
 
+function playSubtlePop() {
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(780, ctx.currentTime + 0.055);
+    gain.gain.setValueAtTime(0.035, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.07);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.075);
+  } catch {
+    // AudioContext optional
+  }
+}
+
 export function App() {
   const [session, setSession] = useState<StoredSession | null>(null);
   const [dialogs, setDialogs] = useState<ChatDialog[]>([]);
@@ -146,6 +166,8 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [loadingChat, setLoadingChat] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [unreadWhileUp, setUnreadWhileUp] = useState(0);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
@@ -157,8 +179,10 @@ export function App() {
   const forceBottomUntilRef = useRef<number>(Date.now() + 1800);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const chatSearchInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeIdRef = useRef('');
+  const syncInFlightRef = useRef(false);
 
   activeIdRef.current = activeId;
 
@@ -174,6 +198,7 @@ export function App() {
       isAtBottomRef.current = true;
       forceBottomUntilRef.current = Date.now() + ms;
       setShowScrollBottom(false);
+      setUnreadWhileUp(0);
       snapToBottom(false);
     },
     [snapToBottom]
@@ -264,12 +289,47 @@ export function App() {
     return () => clearInterval(timer);
   }, [isRecording]);
 
+  // Background silent auto-sync for Rubika live user sessions
+  useEffect(() => {
+    if (session?.mode !== 'user') return;
+    const syncOnce = async () => {
+      if (document.visibilityState !== 'visible' || syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
+      try {
+        const list = await invoke<ChatDialog[]>('get_dialogs');
+        const curId = activeIdRef.current;
+        let freshMsgs: ChatMessage[] | null = null;
+        if (curId) {
+          freshMsgs = await invoke<ChatMessage[]>('get_chat_messages', { chatId: curId });
+        }
+        setDialogs(
+          list.map((d) => {
+            if (d.id === curId && freshMsgs) {
+              return { ...d, messages: freshMsgs, unread: 0 };
+            }
+            return d;
+          })
+        );
+      } catch {
+        // Silent background sync error; manual refresh shows toasts
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    };
+    const timer = setInterval(() => void syncOnce(), 8000);
+    return () => clearInterval(timer);
+  }, [session?.mode]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (lightbox) return setLightbox(null);
         if (contextMenu) return setContextMenu(null);
+        if (pendingUrl) return setPendingUrl(null);
         if (forwardMsg) return setForwardMsg(null);
+        if (showSettings) return setShowSettings(false);
+        if (showPrivacy) return setShowPrivacy(false);
+        if (showInfoPanel) return setShowInfoPanel(false);
         if (showNavDrawer) return setShowNavDrawer(false);
         if (showEmojis) return setShowEmojis(false);
         if (chatSearchOpen) {
@@ -283,11 +343,37 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && activeIdRef.current) {
         e.preventDefault();
         setChatSearchOpen(true);
+        setTimeout(() => chatSearchInputRef.current?.focus(), 20);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const list = sortedFilteredDialogsRef.current;
+        if (list.length > 0) {
+          e.preventDefault();
+          const curIdx = list.findIndex((d) => d.id === activeIdRef.current);
+          const step = e.key === 'ArrowDown' ? 1 : -1;
+          const nextIdx = curIdx < 0 ? 0 : (curIdx + step + list.length) % list.length;
+          void selectChatRef.current(list[nextIdx].id);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightbox, contextMenu, forwardMsg, showNavDrawer, showEmojis, chatSearchOpen, editingMsg, replyToMsg]);
+  }, [
+    lightbox,
+    contextMenu,
+    pendingUrl,
+    forwardMsg,
+    showSettings,
+    showPrivacy,
+    showInfoPanel,
+    showNavDrawer,
+    showEmojis,
+    chatSearchOpen,
+    editingMsg,
+    replyToMsg,
+  ]);
 
   const unreadByFolder = useMemo(() => {
     const map: Record<string, number> = { all: 0, private: 0, group: 0, channel: 0, bot: 0 };
@@ -316,6 +402,9 @@ export function App() {
     () => dialogs.find((d) => d.id === activeId) ?? sortedFilteredDialogs[0] ?? null,
     [dialogs, activeId, sortedFilteredDialogs]
   );
+  const sortedFilteredDialogsRef = useRef<ChatDialog[]>([]);
+  sortedFilteredDialogsRef.current = sortedFilteredDialogs;
+  const selectChatRef = useRef<(id: string) => Promise<void> | void>(() => {});
 
   const draft = activeChat ? drafts[activeChat.id] ?? '' : '';
 
@@ -412,6 +501,7 @@ export function App() {
     }
     setTimeout(() => composerRef.current?.focus(), 60);
   };
+  selectChatRef.current = selectChat;
 
   const openSavedMessages = () => {
     const saved = dialogs.find((d) => d.id === 'saved' || d.title.includes('ذخیره'));
@@ -490,6 +580,7 @@ export function App() {
     setShowEmojis(false);
     setReplyToMsg(null);
     setNewMsgIds((prev) => ({ ...prev, [tempId]: true }));
+    if (session?.prefs?.sound_enabled) playSubtlePop();
     lockBottomWindow(1200);
 
     setDialogs((prev) =>
@@ -538,6 +629,7 @@ export function App() {
         replyTo: null,
       });
       setNewMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+      if (session?.prefs?.sound_enabled) playSubtlePop();
       setDialogs((prev) =>
         prev.map((d) =>
           d.id === activeChat.id
@@ -574,6 +666,7 @@ export function App() {
         });
         setCurrentDraft('');
         setNewMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+        if (session?.prefs?.sound_enabled) playSubtlePop();
         setDialogs((prev) =>
           prev.map((d) =>
             d.id === targetChatId
@@ -862,7 +955,31 @@ export function App() {
         </div>
       </aside>
 
-      <main className={`tg-stage ${wallpaperClass}`} style={wallpaperStyle}>
+      <main
+        className={`tg-stage ${wallpaperClass}`}
+        style={wallpaperStyle}
+        onDragOver={(e) => {
+          if (activeChat && section === 'messenger' && e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            setIsDragOver(true);
+          }
+        }}
+        onDragLeave={() => setIsDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragOver(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f && activeChat && section === 'messenger') uploadLocalFile(f);
+        }}
+      >
+        {isDragOver && (
+          <div className="tg-drop-overlay">
+            <div className="tg-drop-card">
+              <UploadCloud size={34} color="var(--tg-accent)" />
+              <span>فایل را اینجا رها کنید تا ارسال شود</span>
+            </div>
+          </div>
+        )}
         {section !== 'messenger' ? (
           <div className="tg-subview-stage">
             <div className="tg-subview-card">
@@ -949,6 +1066,7 @@ export function App() {
               <div className="tg-inchat-search">
                 <Search size={15} color="var(--text-muted)" />
                 <input
+                  ref={chatSearchInputRef}
                   placeholder="جستجو در پیام‌های این گفتگو..."
                   value={chatSearchQuery}
                   onChange={(e) => setChatSearchQuery(e.target.value)}
@@ -1014,6 +1132,7 @@ export function App() {
                 const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
                 isAtBottomRef.current = distFromBottom < 48;
                 setShowScrollBottom(distFromBottom > 180);
+                if (distFromBottom < 48) setUnreadWhileUp(0);
               }}
             >
               <div ref={messagesColRef} className="tg-messages-col">
@@ -1206,9 +1325,11 @@ export function App() {
                 onClick={() => {
                   isAtBottomRef.current = true;
                   setShowScrollBottom(false);
+                  setUnreadWhileUp(0);
                   snapToBottom(true);
                 }}
               >
+                {unreadWhileUp > 0 && <span className="tg-scroll-badge">{unreadWhileUp}</span>}
                 <ArrowDown size={19} />
               </button>
             )}
@@ -1296,6 +1417,13 @@ export function App() {
                       placeholder="پیام..."
                       value={draft}
                       onChange={(e) => setCurrentDraft(e.target.value)}
+                      onPaste={(e) => {
+                        const file = e.clipboardData?.files?.[0];
+                        if (file) {
+                          e.preventDefault();
+                          uploadLocalFile(file);
+                        }
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && (session.prefs?.send_on_enter ?? true) && !e.shiftKey) {
                           e.preventDefault();

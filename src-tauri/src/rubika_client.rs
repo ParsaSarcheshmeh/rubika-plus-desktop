@@ -228,6 +228,17 @@ impl RubikaEngine {
                 let _ = self.register_device().await;
                 self.call_api_once(method, input, None).await
             }
+            Err(err)
+                if err.contains("HTTP 5")
+                    || err.contains("خطا در ارتباط با روبیکا") =>
+            {
+                if let Ok((api, sock)) = self.discover_dcs().await {
+                    let mut s = self.session.lock().await;
+                    s.api_url = Some(api);
+                    s.socket_url = sock;
+                }
+                self.call_api_once(method, input, tmp_session_override).await
+            }
             Err(err) => Err(err),
         }
     }
@@ -304,6 +315,11 @@ impl RubikaEngine {
             .send()
             .await
             .map_err(|e| format!("خطا در ارتباط با روبیکا: {e}"))?;
+
+        let http_status = resp.status();
+        if !http_status.is_success() {
+            return Err(format!("خطای HTTP {} از سرور روبیکا", http_status.as_u16()));
+        }
 
         let raw_json: Value = resp
             .json()

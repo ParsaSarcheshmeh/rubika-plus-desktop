@@ -2646,3 +2646,46 @@ body,
 .spin {
   animation: spin 0.9s linear infinite;
 }
+
+.tg-scroll-badge {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--tg-accent);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tg-drop-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(30, 136, 229, 0.14);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.tg-drop-card {
+  padding: 24px 32px;
+  border-radius: 18px;
+  background: var(--bg-panel);
+  border: 2px dashed var(--tg-accent);
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
