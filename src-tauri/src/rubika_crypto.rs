@@ -28,7 +28,7 @@ pub fn create_secret_passphrase(auth: &str) -> String {
         .map(|c| {
             if c.is_ascii_digit() {
                 let d = (c as u8) - b'0';
-                (b'0' + ((13 - d) % 10)) as char
+                (b'0' + ((5 + d) % 10)) as char
             } else if c.is_ascii_lowercase() {
                 let d = (c as u8) - b'a';
                 (b'a' + ((9 + d) % 26)) as char
@@ -147,6 +147,19 @@ pub fn sign_data_enc(data_enc: &str, private_key_pem: &str) -> Result<String, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aes_roundtrip_matches_session_key_with_digits() {
+        let auth = "0123456789abcdefghijklmnopqrstuv";
+        let secret = create_secret_passphrase(auth);
+        assert_eq!(secret.len(), 32);
+        // Digits in positions 16..24 stay letters; positions 0..8 shift +5 mod 10 at indices 8..16
+        assert_eq!(&secret[8..16], "56789012");
+        let sample = r#"{"method":"getChats","input":{"start_id":null}}"#;
+        let enc = encrypt_payload(sample, auth).unwrap();
+        let dec = decrypt_payload(&enc, auth).unwrap();
+        assert_eq!(dec, sample);
+    }
 
     #[test]
     fn aes_roundtrip_matches_session_key() {

@@ -6,6 +6,7 @@ use crate::rubika_crypto::{
 use crate::storage::{self, StoredSession};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -63,6 +64,8 @@ pub struct RubikaEngine {
     pub firewall: Arc<PrivacyFirewall>,
     pub session: Mutex<StoredSession>,
     pub dialogs: Mutex<Vec<ChatDialog>>,
+    pub peer_names: Mutex<HashMap<String, String>>,
+    pub last_msg_ids: Mutex<HashMap<String, String>>,
 }
 
 impl RubikaEngine {
@@ -81,13 +84,15 @@ impl RubikaEngine {
             firewall,
             session: Mutex::new(session),
             dialogs: Mutex::new(Vec::new()),
+            peer_names: Mutex::new(HashMap::new()),
+            last_msg_ids: Mutex::new(HashMap::new()),
         }
     }
 
     fn client_meta() -> Value {
         json!({
             "app_name": "Main",
-            "app_version": "3.2.1",
+            "app_version": "4.4.34",
             "platform": "Web",
             "package": "web.rubika.ir",
             "lang_code": "fa"
@@ -124,6 +129,29 @@ impl RubikaEngine {
     }
 
     async fn call_api(
+        &self,
+        method: &str,
+        input: Value,
+        tmp_session_override: Option<&str>,
+    ) -> Result<Value, String> {
+        match self
+            .call_api_once(method, input.clone(), tmp_session_override)
+            .await
+        {
+            Ok(val) => Ok(val),
+            Err(err)
+                if tmp_session_override.is_none()
+                    && method != "registerDevice"
+                    && err.contains("NOT_REGISTERED") =>
+            {
+                let _ = self.register_device().await;
+                self.call_api_once(method, input, None).await
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn call_api_once(
         &self,
         method: &str,
         input: Value,
@@ -298,6 +326,7 @@ impl RubikaEngine {
             storage::save_session(&s)?;
         }
 
+        let _ = self.register_device().await;
         let _ = self.fetch_chats().await;
 
         Ok(AuthStepResponse {
@@ -307,6 +336,29 @@ impl RubikaEngine {
             display_name: Some(first_name),
             message: "ورود امن به روبیکا انجام شد.".to_string(),
         })
+    }
+
+    pub async fn register_device(&self) -> Result<(), String> {
+        let device_hash = {
+            let s = self.session.lock().await;
+            s.device_hash_hex.clone()
+        };
+        let _ = self
+            .call_api_once(
+                "registerDevice",
+                json!({
+                    "token_type": "Web",
+                    "token": "",
+                    "app_version": "WB_4.4.34",
+                    "lang_code": "fa",
+                    "system_version": "Linux",
+                    "device_model": "Rubika Privacy Desktop",
+                    "device_hash": device_hash
+                }),
+                None,
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn fetch_chats(&self) -> Result<Vec<ChatDialog>, String> {
@@ -323,52 +375,82 @@ impl RubikaEngine {
             return Ok(Vec::new());
         }
 
-        let res = self.call_api("getChats", json!({}), None).await?;
+        let res = self
+            .call_api("getChats", json!({ "start_id": Value::Null }), None)
+            .await?;
         let chats = res["data"]["chats"]
             .as_array()
             .cloned()
             .unwrap_or_default();
 
-        let mut mapped = Vec::new();
-        for ch in chats.iter().take(40) {
-            let guid = ch["object_guid"].as_str().unwrap_or("").to_string();
-            if guid.is_empty() {
-                continue;
-            }
-            let title = ch["abs_object"]["title"]
-                .as_str()
-                .or_else(|| ch["abs_object"]["first_name"].as_str())
-                .unwrap_or("گفتگو")
-                .to_string();
-            let obj_type = ch["abs_object"]["type"].as_str().unwrap_or("User");
-            let category = match obj_type {
-                "Group" => "group",
-                "Channel" => "channel",
-                "Bot" => "bot",
-                _ => "private",
-            }
-            .to_string();
-            let last_msg = ch["last_message"]["text"]
-                .as_str()
-                .unwrap_or("[پیام رسانه‌ای]")
-                .to_string();
-            let unread = ch["count_unread"].as_u64().unwrap_or(0) as u32;
+        let (existing_msgs, existing_pinned): (HashMap<String, Vec<ChatMessage>>, HashMap<String, bool>) = {
+            let prev = self.dialogs.lock().await;
+            (
+                prev.iter().map(|d| (d.id.clone(), d.messages.clone())).collect(),
+                prev.iter().map(|d| (d.id.clone(), d.pinned)).collect(),
+            )
+        };
 
-            mapped.push(ChatDialog {
-                id: guid,
-                title: title.clone(),
-                category,
-                avatar_initials: title.chars().take(2).collect(),
-                avatar_color: "#1E88E5".to_string(),
-                last_message: last_msg,
-                last_time: "اکنون".to_string(),
-                unread,
-                pinned: false,
-                verified: ch["abs_object"]["is_verified"].as_bool().unwrap_or(false),
-                online: false,
-                subtitle: "روبیکا".to_string(),
-                messages: vec![],
-            });
+        let mut mapped = Vec::new();
+        {
+            let mut pnames = self.peer_names.lock().await;
+            let mut lmids = self.last_msg_ids.lock().await;
+
+            for ch in chats.iter().take(60) {
+                let guid = ch["object_guid"].as_str().unwrap_or("").to_string();
+                if guid.is_empty() {
+                    continue;
+                }
+                let first_name = ch["abs_object"]["first_name"].as_str().unwrap_or("").trim();
+                let last_name = ch["abs_object"]["last_name"].as_str().unwrap_or("").trim();
+                let full_name = format!("{first_name} {last_name}").trim().to_string();
+                let title = ch["abs_object"]["title"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| if full_name.is_empty() { None } else { Some(full_name) })
+                    .unwrap_or_else(|| "گفتگو".to_string());
+
+                pnames.insert(guid.clone(), title.clone());
+                if let Some(lm_id) = val_as_id(&ch["last_message"]["message_id"])
+                    .or_else(|| val_as_id(&ch["last_message_id"]))
+                {
+                    lmids.insert(guid.clone(), lm_id);
+                }
+
+                let obj_type = ch["abs_object"]["type"].as_str().unwrap_or("User");
+                let category = match obj_type {
+                    "Group" => "group",
+                    "Channel" => "channel",
+                    "Bot" => "bot",
+                    _ => "private",
+                }
+                .to_string();
+                let last_msg = extract_rubika_message_text(&ch["last_message"]);
+                let last_time = format_rubika_time(&ch["last_message"]["time"])
+                    .or_else(|| format_rubika_time(&ch["time"]))
+                    .unwrap_or_else(|| "اکنون".to_string());
+                let unread = ch["count_unread"].as_u64().unwrap_or(0) as u32;
+                let is_pinned = ch["is_pinned"].as_bool().unwrap_or(false)
+                    || *existing_pinned.get(&guid).unwrap_or(&false);
+
+                mapped.push(ChatDialog {
+                    id: guid.clone(),
+                    title: title.clone(),
+                    category,
+                    avatar_initials: rubika_initials(&title),
+                    avatar_color: "#1E88E5".to_string(),
+                    last_message: last_msg,
+                    last_time,
+                    unread,
+                    pinned: is_pinned,
+                    verified: ch["abs_object"]["is_verified"].as_bool().unwrap_or(false),
+                    online: false,
+                    subtitle: "روبیکا".to_string(),
+                    messages: existing_msgs.get(&guid).cloned().unwrap_or_default(),
+                });
+            }
         }
 
         let mut d = self.dialogs.lock().await;
@@ -387,47 +469,100 @@ impl RubikaEngine {
                 .unwrap_or_default());
         }
 
-        let res = self
+        let mut res = self
             .call_api(
                 "getMessages",
                 json!({
                     "object_guid": object_guid,
                     "sort": "FromMax",
-                    "limit": 40
+                    "limit": 50
                 }),
                 None,
             )
             .await?;
 
-        let my_guid = self.session.lock().await.user_guid.clone().unwrap_or_default();
-        let msgs_arr = res["data"]["messages"]
+        let mut msgs_arr = res["data"]["messages"]
             .as_array()
             .cloned()
             .unwrap_or_default();
 
-        let mut list: Vec<ChatMessage> = msgs_arr
-            .iter()
-            .rev()
-            .map(|m| {
-                let id = m["message_id"].as_str().unwrap_or("").to_string();
-                let author = m["author_object_guid"].as_str().unwrap_or("").to_string();
-                let outgoing = !my_guid.is_empty() && author == my_guid;
-                ChatMessage {
-                    id,
-                    sender: if outgoing {
-                        "شما".to_string()
-                    } else {
-                        "کاربر".to_string()
-                    },
-                    text: m["text"].as_str().unwrap_or("[رسانه / فایل]").to_string(),
-                    time: "اکنون".to_string(),
-                    outgoing,
-                    status: "read".to_string(),
-                    reply_to: None,
-                    reactions: vec![],
+        if msgs_arr.is_empty() {
+            let last_mid = self.last_msg_ids.lock().await.get(object_guid).cloned();
+            if let Some(mid) = last_mid {
+                if let Ok(int_res) = self
+                    .call_api(
+                        "getMessagesInterval",
+                        json!({
+                            "object_guid": object_guid,
+                            "middle_message_id": mid
+                        }),
+                        None,
+                    )
+                    .await
+                {
+                    let alt = int_res["data"]["messages"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    if !alt.is_empty() {
+                        res = int_res;
+                        msgs_arr = alt;
+                    }
                 }
+            }
+        }
+
+        let _ = &res;
+        let my_guid = self.session.lock().await.user_guid.clone().unwrap_or_default();
+        let pnames = self.peer_names.lock().await;
+
+        let mut items: Vec<(i64, ChatMessage)> = msgs_arr
+            .iter()
+            .enumerate()
+            .map(|(idx, m)| {
+                let id_str = val_as_id(&m["message_id"])
+                    .unwrap_or_else(|| format!("msg-{idx}"));
+                let sort_key = m["time"]
+                    .as_i64()
+                    .or_else(|| m["time"].as_str().and_then(|s| s.parse::<i64>().ok()))
+                    .or_else(|| id_str.parse::<i64>().ok())
+                    .unwrap_or(idx as i64);
+                let author = m["author_object_guid"].as_str().unwrap_or("").to_string();
+                let outgoing = (!my_guid.is_empty() && author == my_guid)
+                    || m["is_mine"].as_bool().unwrap_or(false);
+                let sender = if outgoing {
+                    "شما".to_string()
+                } else {
+                    m["author_title"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .or_else(|| pnames.get(&author).cloned())
+                        .unwrap_or_else(|| "کاربر".to_string())
+                };
+                let time = format_rubika_time(&m["time"]).unwrap_or_else(|| "اکنون".to_string());
+                let text = extract_rubika_message_text(m);
+                let reply_to = val_as_id(&m["reply_to_message_id"]).map(|rid| format!("پاسخ به #{rid}"));
+
+                (
+                    sort_key,
+                    ChatMessage {
+                        id: id_str,
+                        sender,
+                        text,
+                        time,
+                        outgoing,
+                        status: "read".to_string(),
+                        reply_to,
+                        reactions: vec![],
+                    },
+                )
             })
             .collect();
+
+        items.sort_by_key(|(k, _)| *k);
+        let mut list: Vec<ChatMessage> = items.into_iter().map(|(_, msg)| msg).collect();
 
         // Notice Ghost Mode: intentionally only call seenChats if Ghost Mode is OFF
         if !self.firewall.is_ghost_mode() {
@@ -503,6 +638,78 @@ impl RubikaEngine {
         *self.dialogs.lock().await = sample.clone();
         Ok(sample)
     }
+}
+
+fn val_as_id(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| v.as_i64().map(|n| n.to_string()))
+        .or_else(|| v.as_u64().map(|n| n.to_string()))
+}
+
+fn format_rubika_time(v: &Value) -> Option<String> {
+    let ts = v
+        .as_i64()
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))?;
+    if ts <= 0 {
+        return None;
+    }
+    let secs = if ts > 1_000_000_000_000 { ts / 1000 } else { ts };
+    chrono::DateTime::from_timestamp(secs, 0)
+        .map(|dt| dt.with_timezone(&chrono::Local).format("%H:%M").to_string())
+}
+
+fn rubika_initials(title: &str) -> String {
+    let words: Vec<&str> = title.split_whitespace().filter(|w| !w.is_empty()).collect();
+    if words.len() >= 2 {
+        let a = words[0].chars().next().unwrap_or('ر');
+        let b = words[1].chars().next().unwrap_or(' ');
+        format!("{a} {b}").trim().to_string()
+    } else {
+        title
+            .chars()
+            .next()
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "ر".to_string())
+    }
+}
+
+fn extract_rubika_message_text(m: &Value) -> String {
+    if let Some(txt) = m["text"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return txt.to_string();
+    }
+    if !m["sticker"].is_null() {
+        return "🎨 استیکر".to_string();
+    }
+    if !m["poll"].is_null() {
+        let q = m["poll"]["question"].as_str().unwrap_or("").trim();
+        return if q.is_empty() {
+            "📊 نظرسنجی".to_string()
+        } else {
+            format!("📊 نظرسنجی: {q}")
+        };
+    }
+    if let Some(fi) = m.get("file_inline").filter(|v| !v.is_null()) {
+        let kind = fi["type"].as_str().unwrap_or("");
+        let name = fi["file_name"].as_str().unwrap_or("").trim();
+        return match kind {
+            "Image" => "📷 تصویر".to_string(),
+            "Video" => "🎬 ویدیو".to_string(),
+            "Voice" => "🎤 پیام صوتی".to_string(),
+            "Music" => "🎵 فایل صوتی".to_string(),
+            "Gif" => "🎞️ گیف".to_string(),
+            _ if !name.is_empty() => format!("📎 {name}"),
+            _ => "📎 فایل ضمیمه".to_string(),
+        };
+    }
+    if !m["event_data"].is_null() {
+        return "ℹ️ رویداد گفتگو".to_string();
+    }
+    if !m["location"].is_null() {
+        return "📍 موقعیت مکانی".to_string();
+    }
+    "💬 پیام".to_string()
 }
 
 pub fn normalize_ir_phone(input: &str) -> Result<String, String> {

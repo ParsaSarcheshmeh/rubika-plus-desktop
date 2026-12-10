@@ -5,7 +5,7 @@ import appIcon from '../assets/app-icon.png';
 import type { AuthStepResponse, ChatDialog } from '../types';
 
 interface Props {
-  onAuthenticated: (displayName: string, mode: string, dialogs?: ChatDialog[]) => void;
+  onAuthenticated: (displayName: string, mode: string, dialogs?: ChatDialog[]) => Promise<void> | void;
 }
 
 export function LoginView({ onAuthenticated }: Props) {
@@ -46,7 +46,7 @@ export function LoginView({ onAuthenticated }: Props) {
         code,
         tmpSession,
       });
-      onAuthenticated(res.display_name || 'کاربر روبیکا', 'user');
+      await onAuthenticated(res.display_name || 'کاربر روبیکا', 'user');
     } catch (err) {
       setError(String(err));
     } finally {
@@ -58,7 +58,7 @@ export function LoginView({ onAuthenticated }: Props) {
     setLoading(true);
     try {
       const list = await invoke<ChatDialog[]>('enter_preview_mode');
-      onAuthenticated('پیش‌نمایش امن روبیکا', 'preview', list);
+      await onAuthenticated('پیش‌نمایش امن روبیکا', 'preview', list);
     } finally {
       setLoading(false);
     }

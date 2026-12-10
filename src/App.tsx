@@ -205,12 +205,28 @@ export function App() {
       applyPrefs(s);
       if (s.has_pin) setLocked(true);
       if (s.mode) {
-        const list = await invoke<ChatDialog[]>('get_dialogs');
-        setDialogs(list);
-        if (list.length > 0) {
-          setActiveId(list[0].id);
-          isAtBottomRef.current = true;
-          forceBottomUntilRef.current = Date.now() + 2000;
+        try {
+          const list = await invoke<ChatDialog[]>('get_dialogs');
+          setDialogs(list);
+          if (list.length > 0) {
+            setActiveId(list[0].id);
+            isAtBottomRef.current = true;
+            forceBottomUntilRef.current = Date.now() + 2000;
+            if (s.mode === 'user') {
+              setLoadingChat(true);
+              try {
+                const msgs = await invoke<ChatMessage[]>('get_chat_messages', { chatId: list[0].id });
+                setDialogs((prev) => prev.map((x) => (x.id === list[0].id ? { ...x, messages: msgs } : x)));
+              } catch (e) {
+                showToast(String(e));
+              } finally {
+                setLoadingChat(false);
+                setTimeout(() => snapToBottom(false), 20);
+              }
+            }
+          }
+        } catch (e) {
+          showToast(String(e));
         }
       }
     })();
@@ -362,7 +378,7 @@ export function App() {
     return () => ro.disconnect();
   }, [activeChat?.id, section, snapToBottom]);
 
-  const selectChat = async (id: string) => {
+  const selectChat = async (id: string, modeOverride?: string) => {
     setSection('messenger');
     setActiveId(id);
     setChatSearchOpen(false);
@@ -373,7 +389,8 @@ export function App() {
     setIsRecording(false);
     lockBottomWindow(2000);
     setDialogs((prev) => prev.map((x) => (x.id === id ? { ...x, unread: 0 } : x)));
-    if (session?.mode === 'user') {
+    const effectiveMode = modeOverride ?? session?.mode;
+    if (effectiveMode === 'user') {
       setLoadingChat(true);
       try {
         const msgs = await invoke<ChatMessage[]>('get_chat_messages', { chatId: id });
@@ -413,9 +430,13 @@ export function App() {
     setSession(nextS);
     setPrivacy(p);
     applyPrefs(nextS);
-    const list = preloaded ?? (await invoke<ChatDialog[]>('get_dialogs'));
-    setDialogs(list);
-    if (list.length > 0) await selectChat(list[0].id);
+    try {
+      const list = preloaded ?? (await invoke<ChatDialog[]>('get_dialogs'));
+      setDialogs(list);
+      if (list.length > 0) await selectChat(list[0].id, nextS.mode);
+    } catch (e) {
+      showToast(String(e));
+    }
     showToast(`خوش آمدید، ${displayName}`);
   };
 
@@ -568,9 +589,23 @@ export function App() {
   };
 
   const handleRefresh = async () => {
-    setDialogs(await invoke<ChatDialog[]>('get_dialogs'));
-    setPrivacy(await invoke<PrivacySnapshot>('get_privacy_snapshot'));
-    showToast('گفتگوهای روبیکا همگام‌سازی شدند');
+    try {
+      const list = await invoke<ChatDialog[]>('get_dialogs');
+      setDialogs(list);
+      setPrivacy(await invoke<PrivacySnapshot>('get_privacy_snapshot'));
+      if (activeChat && session?.mode === 'user') {
+        setLoadingChat(true);
+        try {
+          const msgs = await invoke<ChatMessage[]>('get_chat_messages', { chatId: activeChat.id });
+          setDialogs((prev) => prev.map((x) => (x.id === activeChat.id ? { ...x, messages: msgs } : x)));
+        } finally {
+          setLoadingChat(false);
+        }
+      }
+      showToast('گفتگوهای روبیکا همگام‌سازی شدند');
+    } catch (e) {
+      showToast(String(e));
+    }
   };
 
   const handleLogout = async () => {
@@ -834,7 +869,7 @@ export function App() {
                   <Search size={18} />
                 </button>
                 <button className="icon-btn" onClick={() => void handleRefresh()} title="همگام‌سازی">
-                  <RefreshCw size={17} />
+                  <RefreshCw size={17} className={loadingChat ? 'spin' : ''} />
                 </button>
                 <button className={`icon-btn ${showInfoPanel ? 'is-on' : ''}`} onClick={() => setShowInfoPanel((v) => !v)} title="اطلاعات گفتگو">
                   <PanelRight size={18} />
@@ -935,6 +970,16 @@ export function App() {
             >
               <div ref={messagesColRef} className="tg-messages-col">
                 <div className="tg-messages-spacer" />
+                {loadingChat && messages.length === 0 && (
+                  <div className="skeleton-stack">
+                    <div className="skeleton-bubble" style={{ width: '48%' }} />
+                    <div className="skeleton-bubble out" style={{ width: '56%' }} />
+                    <div className="skeleton-bubble" style={{ width: '38%' }} />
+                  </div>
+                )}
+                {!loadingChat && messages.length === 0 && (
+                  <div className="tg-date-pill">هنوز پیامی در این گفتگو نیست</div>
+                )}
                 {messages.length > 0 && <div className="tg-date-pill">تاریخچه گفتگو</div>}
 
                 {messages.map((m, idx) => {
