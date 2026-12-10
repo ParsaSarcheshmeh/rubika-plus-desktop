@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Command, Eye, EyeOff, Lock, MonitorOff, ShieldCheck, Smartphone, VenetianMask } from 'lucide-react';
-import appIcon from '../assets/app-icon.png';
+import appIconFallback from '../assets/app-icon.png';
+import { getAppIconDataUrl, type AppIconId, type BrandId } from '../utils/themeSkins';
 
 interface Props {
   title: string;
+  brand?: BrandId;
+  appIcon?: AppIconId;
   blockedCount?: number;
   showStatus?: boolean;
   privacyBlur: boolean;
@@ -21,6 +24,8 @@ interface Props {
 
 export function TitleBar({
   title,
+  brand,
+  appIcon = 'jewel',
   blockedCount,
   showStatus = true,
   privacyBlur,
@@ -72,7 +77,12 @@ export function TitleBar({
   return (
     <header className="win-titlebar" dir="ltr">
       <div className="win-titlebar-left" data-tauri-drag-region>
-        <img src={appIcon} alt={title} className="win-titlebar-icon" />
+        <img
+          src={brand ? getAppIconDataUrl(brand, appIcon) : appIconFallback}
+          alt={title}
+          className="win-titlebar-icon"
+          style={{ borderRadius: 5 }}
+        />
         <span className="win-titlebar-name">{title}</span>
         {showStatus && typeof blockedCount === 'number' && (
           <span className="win-titlebar-pill" title="تعداد ردیاب‌های مسدودشده توسط هسته Rust">

@@ -1,0 +1,468 @@
+/* =========================================================================
+   BESPOKE NATIVE THEME SKINS & UNIQUE PER-APP VISUAL IDENTITIES
+   ========================================================================= */
+
+/* --- 1. ATELIER SKIN (Default: Sculpted Floating Islands — Arc / macOS Native Feel) --- */
+[data-skin='atelier'] .tg-shell {
+  padding: 8px;
+  gap: 8px;
+  background: var(--bg-shell);
+}
+
+[data-skin='atelier'] .tg-sidebar {
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+[data-skin='atelier'] .tg-stage {
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+}
+
+[data-skin='atelier'] .tg-info-panel.open {
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+[data-skin='atelier'] .tg-dialog-row {
+  margin: 2px 8px;
+  border-radius: 14px;
+}
+
+[data-skin='atelier'] .tg-dialog-row.active {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+/* Remove floating padding on mobile full-bleed mode */
+.app-frame.mobile-mode[data-skin='atelier'] .tg-shell,
+[data-skin='atelier'] .app-frame.mobile-mode .tg-shell {
+  padding: 0;
+  gap: 0;
+}
+
+[data-skin='atelier'] .app-frame.mobile-mode .tg-sidebar,
+[data-skin='atelier'] .app-frame.mobile-mode .tg-stage {
+  border-radius: 0;
+  border: none;
+}
+
+/* --- 2. LIQUID GLASS SKIN (Unified Translucent Frosted Glass) --- */
+[data-skin='liquid_glass'] .tg-shell {
+  padding: 8px;
+  gap: 8px;
+}
+
+[data-skin='liquid_glass'] .tg-sidebar {
+  background: color-mix(in srgb, var(--bg-panel) 66%, transparent) !important;
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 20px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+[data-skin='liquid_glass'] .tg-stage {
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+[data-skin='liquid_glass'] .tg-dialog-row {
+  margin: 2px 8px;
+  border-radius: 14px;
+}
+
+[data-skin='liquid_glass'] .tg-bubble {
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  background: color-mix(in srgb, var(--bg-bubble-in) 82%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+[data-skin='liquid_glass'] .tg-msg-row.outgoing .tg-bubble {
+  background: color-mix(in srgb, var(--bg-bubble-out) 84%, transparent);
+}
+
+/* --- 3. NOIR OLED SKIN (True Pitch-Black Luxury Contrast) --- */
+[data-skin='noir_oled'] {
+  --bg-shell: #000000 !important;
+  --bg-panel: #09090b !important;
+  --bg-panel-alt: #131317 !important;
+  --bg-chat-canvas: #030305 !important;
+  --bg-bubble-in: #141418 !important;
+  --bg-bubble-out: color-mix(in srgb, var(--tg-accent) 26%, #0c0c10) !important;
+  --text-primary: #fafafa !important;
+  --text-secondary: #a1a1aa !important;
+  --text-muted: #71717a !important;
+  --border-subtle: rgba(255, 255, 255, 0.09) !important;
+}
+
+[data-skin='noir_oled'] .tg-shell {
+  padding: 6px;
+  gap: 6px;
+}
+
+[data-skin='noir_oled'] .tg-sidebar,
+[data-skin='noir_oled'] .tg-stage {
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+[data-skin='noir_oled'] .tg-dialog-row {
+  margin: 2px 8px;
+  border-radius: 12px;
+}
+
+[data-skin='noir_oled'] .tg-bubble {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* --- 4. EDITORIAL PAPER SKIN (Warm Ivory & Tactile Craft) --- */
+[data-skin='editorial_paper'] {
+  --bg-shell: #ede6da !important;
+  --bg-panel: #faf6ef !important;
+  --bg-panel-alt: #f2ebe0 !important;
+  --bg-chat-canvas: #f5efe4 !important;
+  --bg-bubble-in: #fffdf9 !important;
+  --bg-bubble-out: color-mix(in srgb, var(--tg-accent) 16%, #fffaf2) !important;
+  --text-primary: #1f1a15 !important;
+  --text-secondary: #62564a !important;
+  --text-muted: #938678 !important;
+  --border-subtle: rgba(45, 34, 22, 0.1) !important;
+}
+
+[data-skin='editorial_paper'] .tg-shell {
+  padding: 10px;
+  gap: 10px;
+}
+
+[data-skin='editorial_paper'] .tg-sidebar,
+[data-skin='editorial_paper'] .tg-stage {
+  border-radius: 18px;
+  border: 1px solid rgba(45, 34, 22, 0.1);
+  box-shadow: 0 8px 24px rgba(55, 40, 20, 0.07);
+  overflow: hidden;
+}
+
+[data-skin='editorial_paper'] .tg-dialog-row {
+  margin: 2px 8px;
+  border-radius: 13px;
+}
+
+/* --- 5. CYBER PRISM SKIN (Luminous Violet-Obsidian) --- */
+[data-skin='cyber_prism'] {
+  --bg-shell: #06040e !important;
+  --bg-panel: #100c1f !important;
+  --bg-panel-alt: #191330 !important;
+  --bg-chat-canvas: #080614 !important;
+  --bg-bubble-in: #17122b !important;
+  --bg-bubble-out: color-mix(in srgb, var(--tg-accent) 34%, #1a1038) !important;
+  --text-primary: #f5f3ff !important;
+  --text-secondary: #b4a9d8 !important;
+  --text-muted: #786ca0 !important;
+  --border-subtle: rgba(167, 139, 250, 0.18) !important;
+}
+
+[data-skin='cyber_prism'] .tg-shell {
+  padding: 8px;
+  gap: 8px;
+}
+
+[data-skin='cyber_prism'] .tg-sidebar,
+[data-skin='cyber_prism'] .tg-stage {
+  border-radius: 18px;
+  border: 1px solid rgba(167, 139, 250, 0.2);
+  box-shadow: 0 0 28px rgba(139, 92, 246, 0.12);
+  overflow: hidden;
+}
+
+[data-skin='cyber_prism'] .tg-dialog-row {
+  margin: 2px 8px;
+  border-radius: 13px;
+}
+
+[data-skin='cyber_prism'] .tg-dialog-row.active {
+  border: 1px solid color-mix(in srgb, var(--tg-accent) 48%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--tg-accent) 22%, transparent);
+}
+
+/* --- 6. NORDIC FROST SKIN (Serene Minimal Matte) --- */
+[data-skin='nordic_frost'] {
+  --bg-shell: #e6ecf2 !important;
+  --bg-panel: #f6f9fc !important;
+  --bg-panel-alt: #ebf0f6 !important;
+  --bg-chat-canvas: #e9f0f7 !important;
+  --bg-bubble-in: #ffffff !important;
+  --bg-bubble-out: color-mix(in srgb, var(--tg-accent) 14%, #ffffff) !important;
+  --text-primary: #1a2433 !important;
+  --text-secondary: #5c6c82 !important;
+  --text-muted: #8b9bb0 !important;
+  --border-subtle: rgba(26, 36, 51, 0.08) !important;
+}
+
+[data-skin='nordic_frost'][data-theme='dark'] {
+  --bg-shell: #10161e !important;
+  --bg-panel: #161f2a !important;
+  --bg-panel-alt: #1e2936 !important;
+  --bg-chat-canvas: #121922 !important;
+  --bg-bubble-in: #1d2836 !important;
+  --bg-bubble-out: color-mix(in srgb, var(--tg-accent) 26%, #182330) !important;
+  --text-primary: #eef4fa !important;
+  --text-secondary: #9ab0c7 !important;
+  --text-muted: #677d94 !important;
+  --border-subtle: rgba(255, 255, 255, 0.07) !important;
+}
+
+[data-skin='nordic_frost'] .tg-dialog-row {
+  margin: 2px 8px;
+  border-radius: 12px;
+}
+
+/* =========================================================================
+   DISTINCT PER-BRAND VISUAL SIGNATURES (Bale vs Rubika vs Eitaa)
+   ========================================================================= */
+
+/* Bale: Persian Emerald Atelier — warm emerald-gold accent stripe on active dialog */
+[data-brand='bale'] .tg-dialog-row.active {
+  border-right: 3px solid var(--tg-accent);
+}
+
+/* Rubika: Prism Studio — pill-shaped active dialog with luminous prism glow */
+[data-brand='rubika'] .tg-dialog-row {
+  border-radius: 16px;
+}
+
+[data-brand='rubika'] .tg-dialog-row.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tg-accent) 20%, transparent), color-mix(in srgb, #8b5cf6 14%, transparent));
+  border: 1px solid color-mix(in srgb, var(--tg-accent) 32%, transparent);
+}
+
+/* Eitaa: Warm Terracotta Craft — soft editorial rounded cards & sunset pill indicator */
+[data-brand='eitaa'] .tg-dialog-row {
+  border-radius: 14px;
+}
+
+[data-brand='eitaa'] .tg-dialog-row.active {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tg-accent) 18%, transparent), color-mix(in srgb, #f59e0b 10%, transparent));
+  box-shadow: inset 3px 0 0 var(--tg-accent);
+}
+
+/* =========================================================================
+   BESPOKE EMPTY STAGE ARTWORK CARD
+   ========================================================================= */
+.empty-art-card {
+  position: relative;
+  z-index: 2;
+  max-width: min(440px, calc(100% - 28px));
+  padding: 28px 24px 22px;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--bg-panel) 80%, transparent);
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: sheetSnap 0.24s var(--tg-spring) both;
+}
+
+.empty-art-visual {
+  position: relative;
+  width: 144px;
+  height: 144px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.empty-art-rings {
+  position: absolute;
+  inset: -38px;
+  width: 220px;
+  height: 220px;
+  pointer-events: none;
+  animation: emptyRingSpin 36s linear infinite;
+}
+
+@keyframes emptyRingSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.no-anim .empty-art-rings {
+  animation: none;
+}
+
+.empty-art-emblem {
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.24));
+}
+
+.empty-art-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 6px;
+}
+
+.empty-art-sub {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-bottom: 18px;
+}
+
+.empty-art-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.empty-art-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s var(--tg-spring), border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.empty-art-pill:hover {
+  border-color: var(--tg-accent);
+  transform: translateY(-1px);
+}
+
+.empty-art-pill.shield {
+  background: var(--bg-active);
+  color: var(--tg-accent);
+  border-color: transparent;
+}
+
+.empty-art-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}
+
+/* =========================================================================
+   THEME SKIN PICKER & APP ICON SWITCHER IN SETTINGS
+   ========================================================================= */
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.skin-card {
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  border-radius: 14px;
+  padding: 10px 11px;
+  text-align: right;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.15s ease, transform 0.14s var(--tg-spring), background-color 0.15s ease;
+}
+
+.skin-card:hover {
+  border-color: var(--tg-accent);
+  transform: translateY(-1px);
+}
+
+.skin-card.active {
+  border-color: var(--tg-accent);
+  background: var(--bg-active);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--tg-accent) 18%, transparent);
+}
+
+.skin-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.skin-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.skin-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.skin-desc {
+  font-size: 0.67rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.icon-pick-card {
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  border-radius: 15px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, transform 0.14s var(--tg-spring), background-color 0.15s ease;
+}
+
+.icon-pick-card:hover {
+  border-color: var(--tg-accent);
+  transform: translateY(-2px);
+}
+
+.icon-pick-card.active {
+  border-color: var(--tg-accent);
+  background: var(--bg-active);
+}
+
+.icon-pick-name {
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.icon-pick-sub {
+  font-size: 0.64rem;
+  color: var(--text-secondary);
+}

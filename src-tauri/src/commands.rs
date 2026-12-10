@@ -525,6 +525,31 @@ pub fn set_content_protection(app: AppHandle, enabled: bool) -> Result<bool, Str
 }
 
 #[tauri::command]
+pub fn set_window_icon_png(app: AppHandle, png_base64: String) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use base64::Engine;
+        let clean = png_base64
+            .split_once(',')
+            .map(|(_, b)| b)
+            .unwrap_or(png_base64.as_str());
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(clean.trim())
+            .map_err(|e| format!("Invalid icon base64: {e}"))?;
+        let icon = tauri::image::Image::from_bytes(&bytes)
+            .map_err(|e| format!("Invalid PNG icon: {e}"))?;
+        if let Some(win) = app.get_webview_window("main") {
+            win.set_icon(icon).map_err(|e| format!("set_icon failed: {e}"))?;
+        }
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, png_base64);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn open_rubika_web_window(
     app: AppHandle,
     state: State<'_, AppState>,

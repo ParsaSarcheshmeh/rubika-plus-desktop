@@ -10,6 +10,8 @@ export interface ClientPowerSettings {
   wallpaperDim: number; // 0..60
   wallpaperBlur: number; // 0..16
   customWallpaperUrl: string;
+  themeSkin: 'atelier' | 'liquid_glass' | 'noir_oled' | 'editorial_paper' | 'cyber_prism' | 'nordic_frost';
+  appIcon: 'jewel' | 'obsidian' | 'gold' | 'glass' | 'aurora' | 'mono';
 }
 
 export interface BookmarkItem {
@@ -67,6 +69,8 @@ const DEFAULT_POWER_SETTINGS: ClientPowerSettings = {
   wallpaperDim: 0,
   wallpaperBlur: 0,
   customWallpaperUrl: '',
+  themeSkin: 'liquid_glass',
+  appIcon: 'jewel',
 };
 
 const DEFAULT_SNIPPETS: QuickSnippet[] = [

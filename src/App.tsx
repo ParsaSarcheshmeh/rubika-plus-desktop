@@ -41,6 +41,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BookmarksDrawer } from './components/BookmarksDrawer';
+import { EmptyStageArt } from './components/BrandArt';
 import { ChatInfoPanel } from './components/ChatInfoPanel';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
@@ -83,6 +84,7 @@ import {
   type QuickSnippet,
   type ScheduledMessage,
 } from './utils/clientFeatures';
+import { applyRuntimeWindowIcon } from './utils/themeSkins';
 import type { ChatDialog, ChatMessage, PrivacySnapshot, RubikaVoiceChatSession, StoredSession } from './types';
 
 const APP_STORAGE_KEY = 'rubika';
@@ -250,6 +252,15 @@ export function App() {
   const msgSwipeRef = useRef<{ x: number; y: number; msg: ChatMessage } | null>(null);
 
   const isMobileLayout = isNativeMobile || isNarrowViewport || mobilePreview;
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-brand', APP_STORAGE_KEY);
+    document.documentElement.setAttribute('data-skin', power.themeSkin || 'liquid_glass');
+  }, [power.themeSkin]);
+
+  useEffect(() => {
+    void applyRuntimeWindowIcon(APP_STORAGE_KEY, power.appIcon || 'jewel');
+  }, [power.appIcon]);
 
   useEffect(() => {
     void invoke<string>('get_platform_info')
@@ -1276,6 +1287,8 @@ export function App() {
       <div className={`app-frame ${animClass}`}>
         <TitleBar
           title="روبیکا دسکتاپ — Rubika Client"
+          brand="rubika"
+          appIcon={power.appIcon || 'jewel'}
           blockedCount={privacy?.blocked_count}
           showStatus={prefs?.show_titlebar_status ?? true}
           privacyBlur={Boolean(prefs?.privacy_blur)}
@@ -1325,6 +1338,8 @@ export function App() {
     <div className={`app-frame ${animClass} ${hoverClass} ${blurClass} ${streamerClass} ${spoilerClass} ${mobileClass} ${nativeMobileClass} ${mobilePreviewClass}`}>
       <TitleBar
         title="روبیکا دسکتاپ — Rubika Client"
+        brand="rubika"
+        appIcon={power.appIcon || 'jewel'}
         blockedCount={privacy?.blocked_count}
         showStatus={session.prefs?.show_titlebar_status ?? true}
         privacyBlur={Boolean(session.prefs?.privacy_blur)}
@@ -2235,7 +2250,14 @@ export function App() {
           </>
         ) : (
           <div className="tg-empty-stage">
-            <div className="tg-empty-pill">یک گفتگو را انتخاب کنید</div>
+            <EmptyStageArt
+              brand="rubika"
+              iconId={power.appIcon || 'jewel'}
+              blockedCount={privacy?.blocked_count ?? 0}
+              onOpenCommandPalette={() => setCmdOpen(true)}
+              onOpenSettings={() => setShowSettings(true)}
+              onOpenPrivacy={() => setShowPrivacy(true)}
+            />
           </div>
         )}
       </main>
@@ -2351,6 +2373,7 @@ export function App() {
 
       {showSettings && privacy && (
         <SettingsModal
+          brand="rubika"
           session={session}
           privacy={privacy}
           power={power}

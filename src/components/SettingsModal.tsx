@@ -18,6 +18,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { AppIconBadge } from './BrandArt';
 import { LivingWallpaper } from './LivingWallpaper';
 import {
   computeWallpaperStyle,
@@ -27,9 +28,16 @@ import {
   type CuratedThemePreset,
 } from '../utils/proceduralWallpaper';
 import { compressCustomWallpaper, type ClientPowerSettings } from '../utils/clientFeatures';
+import {
+  APP_ICONS,
+  applyRuntimeWindowIcon,
+  THEME_SKINS,
+  type BrandId,
+} from '../utils/themeSkins';
 import type { AppPreferences, PrivacySnapshot, StoredSession } from '../types';
 
 interface Props {
+  brand?: BrandId;
   session: StoredSession;
   privacy: PrivacySnapshot;
   power: ClientPowerSettings;
@@ -84,6 +92,7 @@ const FONTS = [
 ];
 
 export function SettingsModal({
+  brand = 'rubika',
   session,
   privacy,
   power,
@@ -232,6 +241,62 @@ export function SettingsModal({
 
           {tab === 'appearance' && (
             <div className="settings-section">
+              <div className="setting-block">
+                <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={15} color="var(--tg-accent)" />
+                  <span>پوسته طراحی کامل (Native Design Skins)</span>
+                </div>
+                <div className="skin-grid">
+                  {THEME_SKINS.map((sk) => (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      className={`skin-card ${(power.themeSkin || 'atelier') === sk.id ? 'active' : ''}`}
+                      onClick={() => {
+                        onUpdatePower({ ...power, themeSkin: sk.id });
+                        if (sk.suggestedTheme && sk.suggestedTheme !== theme) {
+                          onToggleTheme();
+                        }
+                        onToast(`پوسته «${sk.label}» فعال شد`);
+                      }}
+                    >
+                      <div className="skin-swatches">
+                        {sk.preview.map((c, idx) => (
+                          <span key={idx} className="skin-swatch" style={{ background: c }} />
+                        ))}
+                      </div>
+                      <div className="skin-label">{sk.label}</div>
+                      <div className="skin-desc">{sk.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-block">
+                <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Palette size={15} color="var(--tg-accent)" />
+                  <span>انتخاب آیکون اختصاصی برنامه (تغییر آنی نوار وظیفه و پنجره)</span>
+                </div>
+                <div className="icon-picker-grid">
+                  {APP_ICONS.map((ic) => (
+                    <button
+                      key={ic.id}
+                      type="button"
+                      className={`icon-pick-card ${(power.appIcon || 'jewel') === ic.id ? 'active' : ''}`}
+                      onClick={() => {
+                        onUpdatePower({ ...power, appIcon: ic.id });
+                        void applyRuntimeWindowIcon(brand, ic.id);
+                        onToast(`آیکون «${ic.label}» اعمال شد ✨`);
+                      }}
+                    >
+                      <AppIconBadge brand={brand} iconId={ic.id} size={46} />
+                      <span className="icon-pick-name">{ic.label}</span>
+                      <span className="icon-pick-sub">{ic.subtitle}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پوسته تاریک (Dark Mode)</div>
