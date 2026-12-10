@@ -33,6 +33,7 @@ pub fn run() {
             commands::get_chat_messages,
             commands::send_chat_message,
             commands::toggle_reaction,
+            commands::save_preferences,
             commands::save_theme_pref,
             commands::wipe_local_data,
         ])

@@ -1,6 +1,6 @@
 use crate::privacy::PrivacySnapshot;
 use crate::rubika_client::{AuthStepResponse, ChatDialog, ChatMessage, RubikaEngine};
-use crate::storage::{self, StoredSession};
+use crate::storage::{self, AppPreferences, StoredSession};
 use std::sync::Arc;
 use tauri::State;
 
@@ -130,6 +130,17 @@ pub async fn toggle_reaction(
         }
     }
     Ok(dialogs.clone())
+}
+
+#[tauri::command]
+pub async fn save_preferences(
+    state: State<'_, AppState>,
+    prefs: AppPreferences,
+) -> Result<StoredSession, String> {
+    let mut s = state.engine.session.lock().await;
+    s.prefs = prefs;
+    storage::save_session(&s)?;
+    Ok(s.clone())
 }
 
 #[tauri::command]

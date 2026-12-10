@@ -2,7 +2,34 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppPreferences {
+    pub accent_color: String,
+    pub wallpaper: String,
+    pub font_size: u8,
+    pub bubble_radius: u8,
+    pub compact_mode: bool,
+    pub send_on_enter: bool,
+    pub sound_enabled: bool,
+}
+
+impl Default for AppPreferences {
+    fn default() -> Self {
+        Self {
+            accent_color: "#1e88e5".to_string(),
+            wallpaper: "clean".to_string(),
+            font_size: 14,
+            bubble_radius: 16,
+            compact_mode: false,
+            send_on_enter: true,
+            sound_enabled: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct StoredSession {
     pub mode: String, // "user" | "bot" | "preview"
     pub phone: String,
@@ -16,6 +43,27 @@ pub struct StoredSession {
     pub ghost_mode: bool,
     pub strip_fingerprints: bool,
     pub theme: String,
+    pub prefs: AppPreferences,
+}
+
+impl Default for StoredSession {
+    fn default() -> Self {
+        Self {
+            mode: String::new(),
+            phone: String::new(),
+            auth: None,
+            private_key_pem: None,
+            bot_token: None,
+            api_url: None,
+            socket_url: None,
+            display_name: None,
+            user_guid: None,
+            ghost_mode: true,
+            strip_fingerprints: true,
+            theme: "light".to_string(),
+            prefs: AppPreferences::default(),
+        }
+    }
 }
 
 fn config_dir() -> Result<PathBuf, String> {
@@ -25,12 +73,12 @@ fn config_dir() -> Result<PathBuf, String> {
 
 pub fn load_session() -> StoredSession {
     let Ok(dir) = config_dir() else {
-        return default_session();
+        return StoredSession::default();
     };
     let Ok(raw) = fs::read_to_string(dir.join("session.json")) else {
-        return default_session();
+        return StoredSession::default();
     };
-    serde_json::from_str(&raw).unwrap_or_else(|_| default_session())
+    serde_json::from_str(&raw).unwrap_or_default()
 }
 
 pub fn save_session(session: &StoredSession) -> Result<(), String> {
@@ -54,13 +102,4 @@ pub fn wipe_all_local_data() -> Result<(), String> {
         fs::remove_dir_all(&dir).map_err(|e| format!("Failed wiping local data: {e}"))?;
     }
     Ok(())
-}
-
-fn default_session() -> StoredSession {
-    StoredSession {
-        ghost_mode: true,
-        strip_fingerprints: true,
-        theme: "light".to_string(),
-        ..Default::default()
-    }
 }

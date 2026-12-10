@@ -727,3 +727,209 @@ body,
   box-shadow: var(--shadow-soft);
   animation: sheetSnap 0.15s var(--snap) both;
 }
+
+.msg-text {
+  font-size: var(--msg-font-size, 14px);
+}
+.msg-bubble {
+  border-radius: var(--bubble-radius, 16px);
+}
+.rubika-app.compact .dialog-row {
+  padding: 6px 10px;
+}
+.rubika-app.compact .avatar-circle {
+  width: 38px;
+  height: 38px;
+}
+.chat-stage.wallpaper-lines {
+  background-image: repeating-linear-gradient(-45deg, rgba(30, 136, 229, 0.03) 0px, rgba(30, 136, 229, 0.03) 1px, transparent 1px, transparent 16px);
+}
+.chat-stage.wallpaper-grid {
+  background-image: linear-gradient(to right, rgba(0, 0, 0, 0.028) 1px, transparent 1px), linear-gradient(to bottom, rgba(0, 0, 0, 0.028) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.chat-stage.wallpaper-sky {
+  background-color: #dce9f7;
+}
+[data-theme='dark'] .chat-stage.wallpaper-sky {
+  background-color: #0b1626;
+}
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #00bfa5;
+  margin-left: 6px;
+}
+.inchat-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.inchat-search-bar input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.86rem;
+  outline: none;
+}
+.scroll-bottom-btn {
+  position: absolute;
+  bottom: 78px;
+  left: 22px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 8;
+}
+.emoji-popover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border-subtle);
+  animation: sheetSnap 0.14s var(--snap) both;
+}
+.emoji-btn {
+  border: none;
+  background: transparent;
+  font-size: 1.2rem;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.emoji-btn:hover {
+  background: var(--bg-hover);
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 12, 22, 0.45);
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.settings-modal {
+  width: 720px;
+  max-width: 96vw;
+  height: 520px;
+  max-height: 88vh;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  box-shadow: var(--shadow-soft);
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  overflow: hidden;
+  animation: sheetSnap 0.16s var(--snap) both;
+}
+.settings-nav {
+  background: var(--bg-panel-alt);
+  border-left: 1px solid var(--border-subtle);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-nav-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.settings-nav-btn:hover {
+  background: var(--bg-hover);
+}
+.settings-nav-btn.active {
+  background: var(--rubika-soft);
+  color: var(--rubika-primary);
+}
+.settings-body {
+  padding: 22px 24px;
+  overflow-y: auto;
+}
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.setting-block {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border-subtle);
+}
+.setting-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.app-check {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--rubika-primary);
+  cursor: pointer;
+}
+.swatch-row {
+  display: flex;
+  gap: 10px;
+}
+.swatch-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+}
+.swatch-btn.active {
+  border-color: var(--text-primary);
+  transform: scale(1.1);
+}
+.chip-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.choice-chip {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.choice-chip.active {
+  border-color: var(--rubika-primary);
+  background: var(--rubika-soft);
+  color: var(--rubika-primary);
+}

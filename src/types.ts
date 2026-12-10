@@ -22,7 +22,7 @@ export interface ChatDialog {
   avatar_initials: string;
   avatar_color: string;
   last_message: string;
-  last_time: String | string;
+  last_time: string;
   unread: number;
   verified: boolean;
   online: boolean;
@@ -55,11 +55,23 @@ export interface PrivacySnapshot {
   strip_fingerprints: boolean;
 }
 
+export interface AppPreferences {
+  accent_color: string;
+  wallpaper: string;
+  font_size: number;
+  bubble_radius: number;
+  compact_mode: boolean;
+  send_on_enter: boolean;
+  sound_enabled: boolean;
+}
+
 export interface StoredSession {
   mode: string;
   phone: string;
   display_name?: string | null;
+  user_guid?: string | null;
   ghost_mode: boolean;
   strip_fingerprints: boolean;
   theme: string;
+  prefs: AppPreferences;
 }
