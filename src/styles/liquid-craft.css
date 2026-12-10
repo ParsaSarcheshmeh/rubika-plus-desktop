@@ -1,0 +1,364 @@
+/* ============================================================================
+   LIQUID CRAFT DESIGN SYSTEM (v1.0.1)
+   Inspired by:
+   - Apple Liquid Glass (frosted specular translucency, floating pill controls)
+   - Google Material 3 Expressive (tactile pill switches, spring press physics)
+   - Anthropic Editorial Typography (warm alabaster/ink hierarchy, optical rhythm)
+   ============================================================================ */
+
+:root {
+  --lc-spring: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --lc-snap: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --lc-font-sans: 'Vazirmatn', 'SF Pro Display', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --lc-font-editorial: 'Vazirmatn', 'Newsreader', 'Iowan Old Style', Georgia, serif;
+  --lc-glass-bg: rgba(252, 251, 248, 0.78);
+  --lc-glass-elevated: rgba(255, 255, 255, 0.86);
+  --lc-glass-tint: rgba(244, 241, 234, 0.72);
+  --lc-glass-rim: rgba(255, 255, 255, 0.85);
+  --lc-glass-border: rgba(28, 25, 23, 0.085);
+  --lc-ink: #1a1916;
+  --lc-ink-muted: #66635b;
+  --lc-shadow-sheet: 0 28px 72px rgba(18, 16, 12, 0.20), 0 4px 16px rgba(18, 16, 12, 0.08);
+  --lc-shadow-card: 0 1px 2px rgba(18, 16, 12, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  --lc-shadow-pill: 0 6px 20px rgba(18, 16, 12, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-theme='dark'],
+.theme-dark {
+  --lc-glass-bg: rgba(18, 20, 26, 0.78);
+  --lc-glass-elevated: rgba(28, 31, 40, 0.82);
+  --lc-glass-tint: rgba(255, 255, 255, 0.045);
+  --lc-glass-rim: rgba(255, 255, 255, 0.14);
+  --lc-glass-border: rgba(255, 255, 255, 0.09);
+  --lc-ink: #f5f3ee;
+  --lc-ink-muted: #a19e95;
+  --lc-shadow-sheet: 0 32px 84px rgba(0, 0, 0, 0.56), 0 4px 18px rgba(0, 0, 0, 0.35);
+  --lc-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --lc-shadow-pill: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* ── 1. Anthropic-Inspired Warm Editorial Typography & App Feel ── */
+html,
+body,
+#root,
+.app-frame {
+  font-family: var(--lc-font-sans) !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  user-select: none;
+}
+
+input,
+textarea,
+.msg-text {
+  user-select: text;
+}
+
+/* ── 2. Liquid Glass Window Titlebar ── */
+.win-titlebar {
+  background: var(--lc-glass-bg) !important;
+  backdrop-filter: blur(28px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+  border-bottom: 1px solid var(--lc-glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--lc-glass-rim);
+}
+
+.win-btn,
+.icon-btn {
+  border-radius: 999px !important;
+  transition: transform 0.16s var(--lc-spring), background 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.win-btn:active,
+.icon-btn:active,
+button:active {
+  transform: scale(0.94);
+}
+
+/* ── 3. Replace ALL Generic Browser Checkboxes with Tactile Material 3 / iOS Pill Switches ── */
+input[type='checkbox'] {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  position: relative;
+  width: 48px !important;
+  height: 28px !important;
+  min-width: 48px !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--lc-ink-muted) 26%, transparent) !important;
+  border: 1.5px solid var(--lc-glass-border) !important;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.10) !important;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.24s var(--lc-snap), border-color 0.24s ease, box-shadow 0.24s ease !important;
+  outline: none;
+  margin: 0 !important;
+}
+
+input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.28s var(--lc-spring), width 0.18s ease !important;
+}
+
+input[type='checkbox']:active::after {
+  width: 25px;
+}
+
+input[type='checkbox']:checked {
+  background: linear-gradient(135deg, var(--tg-accent, #0ea5e9), color-mix(in srgb, var(--tg-accent, #0ea5e9) 76%, #10b981)) !important;
+  border-color: color-mix(in srgb, var(--tg-accent, #0ea5e9) 65%, white) !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--tg-accent, #0ea5e9) 38%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+
+input[type='checkbox']:checked::after {
+  transform: translateX(20px);
+}
+
+input[type='checkbox']:checked:active::after {
+  transform: translateX(16px);
+}
+
+/* ── 4. Apple Liquid Glass Modal Overlay & Settings Sheet ── */
+.modal-backdrop,
+.settings-overlay {
+  backdrop-filter: blur(18px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
+  background: rgba(15, 17, 22, 0.34) !important;
+  animation: lcBackdropIn 0.18s ease-out both;
+}
+
+@keyframes lcBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lcSheetRise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.settings-modal {
+  background: var(--lc-glass-bg) !important;
+  backdrop-filter: blur(42px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(42px) saturate(200%) !important;
+  border: 1px solid var(--lc-glass-rim) !important;
+  border-radius: 26px !important;
+  box-shadow: var(--lc-shadow-sheet) !important;
+  animation: lcSheetRise 0.24s var(--lc-spring) both !important;
+}
+
+/* Floating Liquid Glass Segmented Tab Strip */
+.settings-nav {
+  background: var(--lc-glass-tint) !important;
+  border-color: var(--lc-glass-border) !important;
+  padding: 14px 12px !important;
+  gap: 6px !important;
+}
+
+.settings-nav-btn {
+  border-radius: 999px !important;
+  padding: 9px 15px !important;
+  font-size: 0.84rem !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em;
+  color: var(--lc-ink-muted) !important;
+  transition: transform 0.18s var(--lc-spring), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.settings-nav-btn:hover {
+  background: color-mix(in srgb, var(--lc-ink) 6%, transparent) !important;
+  color: var(--lc-ink) !important;
+}
+
+.settings-nav-btn.active {
+  background: var(--lc-glass-elevated) !important;
+  color: var(--tg-accent) !important;
+  box-shadow: var(--lc-shadow-pill) !important;
+  border: 1px solid var(--lc-glass-rim) !important;
+}
+
+/* Centered ergonomic reading column so Settings never stretches awkwardly across ultrawide screens */
+.settings-body {
+  padding: 20px 24px 28px !important;
+}
+
+.settings-section {
+  max-width: 720px;
+  margin: 0 auto;
+  gap: 12px !important;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+}
+
+.settings-header h3,
+.settings-section h3 {
+  font-family: var(--lc-font-editorial) !important;
+  font-size: 1.12rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em;
+  color: var(--lc-ink) !important;
+}
+
+/* ── 5. Tactile Glass Setting Cards & Rows ── */
+.setting-row,
+.setting-block {
+  background: var(--lc-glass-elevated) !important;
+  border: 1px solid var(--lc-glass-border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--lc-shadow-card) !important;
+  padding: 14px 18px !important;
+  transition: transform 0.18s var(--lc-spring), border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.setting-row:hover {
+  border-color: color-mix(in srgb, var(--tg-accent) 32%, var(--lc-glass-border)) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.05), inset 0 1px 0 var(--lc-glass-rim) !important;
+}
+
+.setting-title {
+  font-size: 0.90rem !important;
+  font-weight: 750 !important;
+  letter-spacing: -0.012em;
+  color: var(--lc-ink) !important;
+  line-height: 1.45;
+}
+
+.setting-desc,
+.setting-sub {
+  font-size: 0.77rem !important;
+  color: var(--lc-ink-muted) !important;
+  line-height: 1.5;
+}
+
+/* ── 6. Sculpted macOS / Linear-Style Keyboard Shortcut Keycaps ── */
+.shortcut-grid {
+  gap: 10px !important;
+}
+
+.shortcut-item {
+  background: var(--lc-glass-tint) !important;
+  border: 1px solid var(--lc-glass-border) !important;
+  border-radius: 14px !important;
+  padding: 10px 14px !important;
+  transition: background 0.18s ease, transform 0.18s var(--lc-spring);
+}
+
+.shortcut-item:hover {
+  background: var(--lc-glass-elevated) !important;
+  transform: translateY(-1px);
+}
+
+.shortcut-item kbd,
+kbd {
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', monospace !important;
+  font-size: 0.73rem !important;
+  font-weight: 700 !important;
+  padding: 4px 9px !important;
+  border-radius: 8px !important;
+  background: var(--lc-glass-elevated) !important;
+  color: var(--lc-ink) !important;
+  border: 1px solid var(--lc-glass-border) !important;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--lc-ink) 12%, transparent), inset 0 1px 0 var(--lc-glass-rim) !important;
+}
+
+/* ── 7. Google Material 3 Expressive Pill Buttons & Swatches ── */
+.wp-seed-btn,
+.primary-btn,
+.tg-primary-btn,
+.call-mini-btn {
+  border-radius: 999px !important;
+  padding: 9px 16px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em;
+  box-shadow: var(--lc-shadow-card);
+  transition: transform 0.18s var(--lc-spring), box-shadow 0.2s ease, filter 0.18s ease !important;
+}
+
+.wp-seed-btn:hover,
+.primary-btn:hover,
+.tg-primary-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--lc-shadow-pill);
+}
+
+.wp-curated-card {
+  border-radius: 16px !important;
+  padding: 11px 13px !important;
+  background: var(--lc-glass-tint) !important;
+  border: 1.5px solid var(--lc-glass-border) !important;
+  box-shadow: var(--lc-shadow-card);
+  transition: transform 0.2s var(--lc-spring), border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.wp-curated-card:hover {
+  transform: translateY(-2px) scale(1.01) !important;
+  box-shadow: var(--lc-shadow-pill) !important;
+}
+
+.wp-curated-card.active {
+  background: color-mix(in srgb, var(--tg-accent) 13%, var(--lc-glass-elevated)) !important;
+  border-color: var(--tg-accent) !important;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--tg-accent) 22%, transparent), inset 0 1px 0 var(--lc-glass-rim) !important;
+}
+
+/* ── 8. Liquid Glass Chat Composer, Sidebar & Bubbles ── */
+.tg-composer-bar,
+.composer-pill,
+.tg-chat-header,
+.mob-floating-dock {
+  backdrop-filter: blur(32px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(185%) !important;
+}
+
+.tg-dialog-item {
+  border-radius: 16px !important;
+  margin: 2px 6px !important;
+  transition: transform 0.16s var(--lc-spring), background 0.16s ease !important;
+}
+
+.tg-dialog-item:active {
+  transform: scale(0.985);
+}
+
+.tg-dialog-item.active {
+  box-shadow: var(--lc-shadow-pill) !important;
+}
+
+/* Smooth glass scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--lc-ink-muted) 28%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--lc-ink-muted) 48%, transparent);
+}
