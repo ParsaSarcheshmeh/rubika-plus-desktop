@@ -1,3 +1,23 @@
+export interface MediaAttachment {
+  kind: 'photo' | 'video' | 'voice' | 'audio' | 'gif' | 'sticker' | 'document' | string;
+  file_id: string;
+  access_hash: string;
+  storage_version?: number | null;
+  file_size: number;
+  file_name: string;
+  mime_type: string;
+  thumb_data_url?: string | null;
+  width?: number | null;
+  height?: number | null;
+  duration_secs?: number | null;
+}
+
+export interface MediaPayload {
+  data_url: string;
+  mime_type: string;
+  byte_len: number;
+}
+
 export interface ReactionItem {
   emoji: string;
   count: number;
@@ -13,6 +33,9 @@ export interface ChatMessage {
   status: string;
   reply_to?: string | null;
   reactions: ReactionItem[];
+  is_voice?: boolean;
+  voice_duration?: string | null;
+  media?: MediaAttachment | null;
 }
 
 export interface ChatDialog {
@@ -21,6 +44,12 @@ export interface ChatDialog {
   category: 'private' | 'group' | 'channel' | 'bot' | string;
   avatar_initials: string;
   avatar_color: string;
+  avatar_file_id?: string | null;
+  avatar_access_hash?: string | null;
+  avatar_storage_version?: number | null;
+  handle?: string | null;
+  is_official?: boolean;
+  is_bot?: boolean;
   last_message: string;
   last_time: string;
   unread: number;
@@ -75,6 +104,7 @@ export interface AppPreferences {
   privacy_blur: boolean;
   guard_links: boolean;
   auto_lock_mins: number;
+  auto_load_media: boolean;
   send_on_enter: boolean;
   sound_enabled: boolean;
 }

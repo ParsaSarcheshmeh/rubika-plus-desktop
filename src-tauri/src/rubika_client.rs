@@ -4,6 +4,7 @@ use crate::rubika_crypto::{
     random_tmp_session, sign_data_enc,
 };
 use crate::storage::{self, StoredSession};
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -12,6 +13,28 @@ use tokio::sync::Mutex;
 
 const GET_DC_URL: &str = "https://getdcmess.iranlms.ir/";
 const FALLBACK_API_URL: &str = "https://messengerg2c1.iranlms.ir";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaAttachment {
+    pub kind: String, // "photo" | "video" | "voice" | "audio" | "gif" | "sticker" | "document"
+    pub file_id: String,
+    pub access_hash: String,
+    pub storage_version: Option<i32>, // Rubika dc_id
+    pub file_size: i64,
+    pub file_name: String,
+    pub mime_type: String,
+    pub thumb_data_url: Option<String>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub duration_secs: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MediaPayload {
+    pub data_url: String,
+    pub mime_type: String,
+    pub byte_len: usize,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReactionItem {
@@ -30,6 +53,12 @@ pub struct ChatMessage {
     pub status: String,
     pub reply_to: Option<String>,
     pub reactions: Vec<ReactionItem>,
+    #[serde(default)]
+    pub is_voice: bool,
+    #[serde(default)]
+    pub voice_duration: Option<String>,
+    #[serde(default)]
+    pub media: Option<MediaAttachment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +68,18 @@ pub struct ChatDialog {
     pub category: String, // "private" | "group" | "channel" | "bot"
     pub avatar_initials: String,
     pub avatar_color: String,
+    #[serde(default)]
+    pub avatar_file_id: Option<String>,
+    #[serde(default)]
+    pub avatar_access_hash: Option<String>,
+    #[serde(default)]
+    pub avatar_storage_version: Option<i32>,
+    #[serde(default)]
+    pub handle: Option<String>,
+    #[serde(default)]
+    pub is_official: bool,
+    #[serde(default)]
+    pub is_bot: bool,
     pub last_message: String,
     pub last_time: String,
     pub unread: u32,
@@ -66,12 +107,13 @@ pub struct RubikaEngine {
     pub dialogs: Mutex<Vec<ChatDialog>>,
     pub peer_names: Mutex<HashMap<String, String>>,
     pub last_msg_ids: Mutex<HashMap<String, String>>,
+    pub storages: Mutex<HashMap<String, String>>,
 }
 
 impl RubikaEngine {
     pub fn new(firewall: Arc<PrivacyFirewall>, session: StoredSession) -> Self {
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(20))
+            .timeout(std::time::Duration::from_secs(30))
             .user_agent("RubikaPrivacyDesktop/0.1")
             .build()
             .expect("Failed building HTTP client");
@@ -86,6 +128,7 @@ impl RubikaEngine {
             dialogs: Mutex::new(Vec::new()),
             peer_names: Mutex::new(HashMap::new()),
             last_msg_ids: Mutex::new(HashMap::new()),
+            storages: Mutex::new(HashMap::new()),
         }
     }
 
@@ -114,6 +157,14 @@ impl RubikaEngine {
             .await
             .map_err(|e| format!("خطا در دریافت سرورهای روبیکا: {e}"))?;
         let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+        if let Some(st_map) = val["data"]["storages"].as_object() {
+            let mut st = self.storages.lock().await;
+            for (k, v) in st_map {
+                if let Some(u) = v.as_str() {
+                    st.insert(k.clone(), u.to_string());
+                }
+            }
+        }
         let api_url = val["data"]["default_api_urls"]
             .as_array()
             .and_then(|a| a.first())
@@ -126,6 +177,36 @@ impl RubikaEngine {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
         Ok((api_url, sock_url))
+    }
+
+    pub async fn get_storage_url(&self, dc_id: &str) -> Result<String, String> {
+        if let Some(found) = self.storages.lock().await.get(dc_id).cloned() {
+            let checked = self.firewall.check_url(&found)?;
+            return Ok(checked.to_string());
+        }
+        let _ = self.discover_dcs().await;
+        if let Some(found) = self.storages.lock().await.get(dc_id).cloned() {
+            let checked = self.firewall.check_url(&found)?;
+            return Ok(checked.to_string());
+        }
+        let fallback = match dc_id {
+            "" | "1" => "https://messanger.iranlms.ir/GetFile.ashx".to_string(),
+            "31" => "https://botupload1.rubika.ir/GetFile.ashx".to_string(),
+            "32" => "https://pubup1.rubika.ir/GetFile.ashx".to_string(),
+            other => {
+                if let Ok(num) = other.parse::<u32>() {
+                    if num >= 200 {
+                        format!("https://messenger{num}.iranlms.ir/GetFile.ashx")
+                    } else {
+                        format!("https://messanger{num}.iranlms.ir/GetFile.ashx")
+                    }
+                } else {
+                    "https://messanger.iranlms.ir/GetFile.ashx".to_string()
+                }
+            }
+        };
+        let checked = self.firewall.check_url(&fallback)?;
+        Ok(checked.to_string())
     }
 
     async fn call_api(
@@ -427,7 +508,44 @@ impl RubikaEngine {
                     _ => "private",
                 }
                 .to_string();
-                let last_msg = extract_rubika_message_text(&ch["last_message"]);
+                let is_bot = obj_type == "Bot" || category == "bot";
+                let verified = ch["abs_object"]["is_verified"].as_bool().unwrap_or(false);
+                let is_official = verified
+                    && (is_bot
+                        || title.contains("روبیکا")
+                        || guid.eq_ignore_ascii_case("u0"));
+                let handle = ch["abs_object"]["username"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+
+                let (avatar_file_id, avatar_access_hash, avatar_storage_version) =
+                    extract_rubika_avatar(ch);
+
+                let now_ts = chrono::Utc::now().timestamp();
+                let online_ts = val_as_i64(&ch["abs_object"]["online_time"]).unwrap_or(0);
+                let online = ch["abs_object"]["last_online"]
+                    .as_str()
+                    .map(|s| s.eq_ignore_ascii_case("online"))
+                    .unwrap_or(false)
+                    || (online_ts > 0 && (now_ts - online_ts).abs() < 300);
+
+                let subtitle = if online {
+                    "آنلاین".to_string()
+                } else if let Some(ref h) = handle {
+                    format!("@{h}")
+                } else if is_bot {
+                    "ربات روبیکا".to_string()
+                } else {
+                    match category.as_str() {
+                        "channel" => "کانال روبیکا".to_string(),
+                        "group" => "گروه روبیکا".to_string(),
+                        _ => "روبیکا".to_string(),
+                    }
+                };
+
+                let last_msg = extract_rubika_last_preview(&ch["last_message"]);
                 let last_time = format_rubika_time(&ch["last_message"]["time"])
                     .or_else(|| format_rubika_time(&ch["time"]))
                     .unwrap_or_else(|| "اکنون".to_string());
@@ -441,13 +559,19 @@ impl RubikaEngine {
                     category,
                     avatar_initials: rubika_initials(&title),
                     avatar_color: "#1E88E5".to_string(),
+                    avatar_file_id,
+                    avatar_access_hash,
+                    avatar_storage_version,
+                    handle,
+                    is_official,
+                    is_bot,
                     last_message: last_msg,
                     last_time,
                     unread,
                     pinned: is_pinned,
-                    verified: ch["abs_object"]["is_verified"].as_bool().unwrap_or(false),
-                    online: false,
-                    subtitle: "روبیکا".to_string(),
+                    verified,
+                    online,
+                    subtitle,
                     messages: existing_msgs.get(&guid).cloned().unwrap_or_default(),
                 });
             }
@@ -519,46 +643,7 @@ impl RubikaEngine {
         let mut items: Vec<(i64, ChatMessage)> = msgs_arr
             .iter()
             .enumerate()
-            .map(|(idx, m)| {
-                let id_str = val_as_id(&m["message_id"])
-                    .unwrap_or_else(|| format!("msg-{idx}"));
-                let sort_key = m["time"]
-                    .as_i64()
-                    .or_else(|| m["time"].as_str().and_then(|s| s.parse::<i64>().ok()))
-                    .or_else(|| id_str.parse::<i64>().ok())
-                    .unwrap_or(idx as i64);
-                let author = m["author_object_guid"].as_str().unwrap_or("").to_string();
-                let outgoing = (!my_guid.is_empty() && author == my_guid)
-                    || m["is_mine"].as_bool().unwrap_or(false);
-                let sender = if outgoing {
-                    "شما".to_string()
-                } else {
-                    m["author_title"]
-                        .as_str()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .or_else(|| pnames.get(&author).cloned())
-                        .unwrap_or_else(|| "کاربر".to_string())
-                };
-                let time = format_rubika_time(&m["time"]).unwrap_or_else(|| "اکنون".to_string());
-                let text = extract_rubika_message_text(m);
-                let reply_to = val_as_id(&m["reply_to_message_id"]).map(|rid| format!("پاسخ به #{rid}"));
-
-                (
-                    sort_key,
-                    ChatMessage {
-                        id: id_str,
-                        sender,
-                        text,
-                        time,
-                        outgoing,
-                        status: "read".to_string(),
-                        reply_to,
-                        reactions: vec![],
-                    },
-                )
-            })
+            .map(|(idx, m)| parse_rubika_message(m, &pnames, &my_guid, idx))
             .collect();
 
         items.sort_by_key(|(k, _)| *k);
@@ -616,12 +701,398 @@ impl RubikaEngine {
             status: "delivered".to_string(),
             reply_to,
             reactions: vec![],
+            is_voice: false,
+            voice_duration: None,
+            media: None,
         };
 
         let mut dialogs = self.dialogs.lock().await;
         if let Some(chat) = dialogs.iter_mut().find(|d| d.id == object_guid) {
             chat.messages.push(msg.clone());
             chat.last_message = text.to_string();
+            chat.last_time = msg.time.clone();
+        }
+        Ok(msg)
+    }
+
+    pub async fn download_rubika_file_bytes(
+        &self,
+        file_id: &str,
+        access_hash_rec: &str,
+        dc_id_opt: Option<i32>,
+        known_size: i64,
+        max_bytes: usize,
+    ) -> Result<(Vec<u8>, String), String> {
+        let safe_fid: String = file_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let dc_id = dc_id_opt.unwrap_or(1);
+        let cache_key = format!("rb_{safe_fid}_{dc_id}.bin");
+        if let Ok(cache_dir) = storage::media_cache_dir() {
+            let path = cache_dir.join(&cache_key);
+            if let Ok(cached) = std::fs::read(&path) {
+                if !cached.is_empty() {
+                    let mime = detect_mime(&cached);
+                    return Ok((cached, mime));
+                }
+            }
+        }
+
+        let auth = {
+            let s = self.session.lock().await;
+            s.auth
+                .clone()
+                .ok_or_else(|| "نشست روبیکا برای دانلود فایل یافت نشد".to_string())?
+        };
+        let url = self.get_storage_url(&dc_id.to_string()).await?;
+        let chunk_size: usize = 262_144;
+        let mut out: Vec<u8> = Vec::new();
+        let mut offset: usize = 0;
+        let mut total_len: Option<usize> = if known_size > 0 {
+            Some(known_size as usize)
+        } else {
+            None
+        };
+        let mut use_transformed_auth = false;
+
+        loop {
+            if out.len() >= max_bytes {
+                break;
+            }
+            let target_end = match total_len {
+                Some(tot) if tot > 0 => (offset + chunk_size - 1).min(tot.saturating_sub(1)),
+                _ => offset + chunk_size - 1,
+            };
+            if let Some(tot) = total_len {
+                if tot > 0 && offset >= tot {
+                    break;
+                }
+            }
+            let req_len = target_end.saturating_sub(offset) + 1;
+            let auth_hdr = if use_transformed_auth {
+                change_auth_type(&auth)
+            } else {
+                auth.clone()
+            };
+
+            let resp = self
+                .http
+                .post(&url)
+                .header("access-hash-rec", access_hash_rec)
+                .header("auth", auth_hdr)
+                .header("file-id", file_id)
+                .header("start-index", offset.to_string())
+                .header("last-index", target_end.to_string())
+                .header("Content-Type", "text/plain")
+                .header("Origin", "https://web.rubika.ir")
+                .header("Referer", "https://web.rubika.ir/")
+                .send()
+                .await
+                .map_err(|e| format!("خطا در دانلود از CDN روبیکا: {e}"))?;
+
+            let status = resp.status();
+            let hdr_total = resp
+                .headers()
+                .get("total_length")
+                .or_else(|| resp.headers().get("total-length"))
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.trim().parse::<usize>().ok());
+
+            let chunk = resp
+                .bytes()
+                .await
+                .map_err(|e| format!("خطا در خواندن بایت‌های فایل: {e}"))?;
+
+            let is_auth_err = !status.is_success()
+                || (chunk.starts_with(b"{")
+                    && serde_json::from_slice::<Value>(&chunk)
+                        .ok()
+                        .and_then(|v| v["status"].as_str().map(|s| s != "OK"))
+                        .unwrap_or(false));
+
+            if is_auth_err {
+                if offset == 0 && !use_transformed_auth {
+                    use_transformed_auth = true;
+                    continue;
+                }
+                return Err(format!("خطای دریافت فایل از سرور روبیکا ({status})"));
+            }
+
+            if total_len.is_none() {
+                if let Some(ht) = hdr_total.filter(|&v| v > 0) {
+                    total_len = Some(ht);
+                }
+            }
+
+            if chunk.is_empty() {
+                break;
+            }
+            out.extend_from_slice(&chunk);
+            offset += chunk.len();
+
+            if let Some(tot) = total_len {
+                if tot > 0 && offset >= tot {
+                    break;
+                }
+            }
+            if chunk.len() < req_len {
+                break;
+            }
+        }
+
+        if out.is_empty() {
+            return Err("فایل دریافتی خالی است".to_string());
+        }
+
+        let mime = detect_mime(&out);
+        if out.len() <= 20 * 1024 * 1024 {
+            if let Ok(cache_dir) = storage::media_cache_dir() {
+                let _ = std::fs::write(cache_dir.join(&cache_key), &out);
+            }
+        }
+        Ok((out, mime))
+    }
+
+    pub async fn fetch_media_payload(
+        &self,
+        file_id: &str,
+        access_hash_rec: &str,
+        dc_id: Option<i32>,
+        known_size: Option<i64>,
+        mime_hint: &str,
+    ) -> Result<MediaPayload, String> {
+        let (bytes, detected_mime) = self
+            .download_rubika_file_bytes(
+                file_id,
+                access_hash_rec,
+                dc_id,
+                known_size.unwrap_or(0),
+                32 * 1024 * 1024,
+            )
+            .await?;
+
+        let final_mime = if detected_mime != "application/octet-stream" {
+            detected_mime
+        } else if !mime_hint.is_empty() && mime_hint != "application/octet-stream" {
+            mime_hint.to_string()
+        } else {
+            "application/octet-stream".to_string()
+        };
+
+        let data_url = format!("data:{final_mime};base64,{}", B64.encode(&bytes));
+        Ok(MediaPayload {
+            data_url,
+            mime_type: final_mime,
+            byte_len: bytes.len(),
+        })
+    }
+
+    pub async fn save_media_to_downloads(
+        &self,
+        file_id: &str,
+        access_hash_rec: &str,
+        dc_id: Option<i32>,
+        known_size: Option<i64>,
+        file_name: &str,
+    ) -> Result<String, String> {
+        let (bytes, _) = self
+            .download_rubika_file_bytes(
+                file_id,
+                access_hash_rec,
+                dc_id,
+                known_size.unwrap_or(0),
+                128 * 1024 * 1024,
+            )
+            .await?;
+        let dl_dir = dirs::download_dir()
+            .unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join("Downloads"));
+        std::fs::create_dir_all(&dl_dir).map_err(|e| e.to_string())?;
+        let safe_name: String = file_name
+            .chars()
+            .map(|c| if c == '/' || c == '\\' || c == '\0' { '_' } else { c })
+            .collect();
+        let target_name = if safe_name.is_empty() {
+            format!("rubika_{file_id}.bin")
+        } else {
+            safe_name
+        };
+        let path = dl_dir.join(target_name);
+        std::fs::write(&path, &bytes).map_err(|e| format!("خطا در ذخیره فایل: {e}"))?;
+        Ok(path.to_string_lossy().to_string())
+    }
+
+    pub async fn upload_and_send_file(
+        &self,
+        object_guid: &str,
+        file_name: &str,
+        mime_type: &str,
+        base64_data: &str,
+        caption: &str,
+    ) -> Result<ChatMessage, String> {
+        let bytes = B64
+            .decode(base64_data.trim())
+            .map_err(|e| format!("داده فایل نامعتبر است: {e}"))?;
+        let mode = self.session.lock().await.mode.clone();
+        let ext = file_name
+            .rsplit('.')
+            .next()
+            .map(|s| s.to_ascii_lowercase())
+            .filter(|s| !s.is_empty() && s.len() <= 8)
+            .unwrap_or_else(|| "bin".to_string());
+
+        let rubika_kind = if mime_type.starts_with("image/gif") {
+            "Gif"
+        } else if mime_type.starts_with("image/") {
+            "Image"
+        } else if mime_type.starts_with("video/") {
+            "Video"
+        } else if mime_type.starts_with("audio/") {
+            "Music"
+        } else {
+            "File"
+        };
+        let ui_kind = match rubika_kind {
+            "Image" => "photo",
+            "Video" => "video",
+            "Gif" => "gif",
+            "Music" => "audio",
+            _ => "document",
+        };
+
+        let mut fid = format!("up-{}", chrono::Utc::now().timestamp_millis());
+        let mut access_hash_rec = String::new();
+        let mut dc_id_num: i32 = 1;
+
+        if mode == "user" {
+            let req = self
+                .call_api(
+                    "requestSendFile",
+                    json!({
+                        "file_name": file_name,
+                        "size": bytes.len(),
+                        "mime": ext
+                    }),
+                    None,
+                )
+                .await?;
+
+            let upload_id = val_as_id(&req["data"]["id"])
+                .ok_or_else(|| "شناسه آپلود از روبیکا دریافت نشد".to_string())?;
+            let access_hash_send = req["data"]["access_hash_send"]
+                .as_str()
+                .ok_or_else(|| "کد دسترسی آپلود دریافت نشد".to_string())?;
+            let upload_url = req["data"]["upload_url"]
+                .as_str()
+                .ok_or_else(|| "آدرس سرور آپلود دریافت نشد".to_string())?;
+            let upload_url_checked = self.firewall.check_url(upload_url)?;
+            dc_id_num = val_as_i64(&req["data"]["dc_id"]).unwrap_or(1) as i32;
+
+            let auth = self
+                .session
+                .lock()
+                .await
+                .auth
+                .clone()
+                .ok_or_else(|| "نشست کاربری یافت نشد".to_string())?;
+
+            let part_size = 131_072usize;
+            let total_parts = ((bytes.len().max(1) + part_size - 1) / part_size).max(1);
+            for (idx, chunk) in bytes.chunks(part_size).enumerate() {
+                let part_num = idx + 1;
+                let resp = self
+                    .http
+                    .post(upload_url_checked.as_str())
+                    .header("access-hash-send", access_hash_send)
+                    .header("auth", &auth)
+                    .header("file-id", &upload_id)
+                    .header("part-number", part_num.to_string())
+                    .header("total-part", total_parts.to_string())
+                    .header("chunk-size", chunk.len().to_string())
+                    .header("Origin", "https://web.rubika.ir")
+                    .header("Referer", "https://web.rubika.ir/")
+                    .body(chunk.to_vec())
+                    .send()
+                    .await
+                    .map_err(|e| format!("خطا در ارسال بخش {part_num} فایل: {e}"))?;
+
+                let up_val: Value = resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("پاسخ نامعتبر آپلود: {e}"))?;
+                if part_num == total_parts {
+                    access_hash_rec = up_val["data"]["access_hash_rec"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string();
+                }
+            }
+
+            if access_hash_rec.is_empty() {
+                return Err("تایید نهایی آپلود فایل از روبیکا دریافت نشد".to_string());
+            }
+
+            let rnd: u64 = rand::random::<u32>() as u64 + 100_000;
+            let mut payload = json!({
+                "object_guid": object_guid,
+                "rnd": rnd,
+                "file_inline": {
+                    "file_id": upload_id,
+                    "mime": ext,
+                    "dc_id": dc_id_num,
+                    "access_hash_rec": access_hash_rec,
+                    "file_name": file_name,
+                    "type": rubika_kind,
+                    "size": bytes.len()
+                }
+            });
+            if !caption.trim().is_empty() {
+                payload["text"] = json!(caption.trim());
+            }
+            self.call_api("sendMessage", payload, None).await?;
+            fid = upload_id;
+        }
+
+        let thumb_data_url = if ui_kind == "photo" || ui_kind == "gif" {
+            Some(format!("data:{mime_type};base64,{base64_data}"))
+        } else {
+            None
+        };
+
+        let msg = ChatMessage {
+            id: format!("rf-{}", chrono::Utc::now().timestamp_millis()),
+            sender: "شما".to_string(),
+            text: caption.trim().to_string(),
+            time: chrono::Local::now().format("%H:%M").to_string(),
+            outgoing: true,
+            status: "delivered".to_string(),
+            reply_to: None,
+            reactions: vec![],
+            is_voice: false,
+            voice_duration: None,
+            media: Some(MediaAttachment {
+                kind: ui_kind.to_string(),
+                file_id: fid,
+                access_hash: access_hash_rec,
+                storage_version: Some(dc_id_num),
+                file_size: bytes.len() as i64,
+                file_name: file_name.to_string(),
+                mime_type: mime_type.to_string(),
+                thumb_data_url,
+                width: None,
+                height: None,
+                duration_secs: None,
+            }),
+        };
+
+        let mut dialogs = self.dialogs.lock().await;
+        if let Some(chat) = dialogs.iter_mut().find(|d| d.id == object_guid) {
+            chat.messages.push(msg.clone());
+            chat.last_message = if caption.trim().is_empty() {
+                format!("📎 {file_name}")
+            } else {
+                caption.trim().to_string()
+            };
             chat.last_time = msg.time.clone();
         }
         Ok(msg)
@@ -648,16 +1119,29 @@ fn val_as_id(v: &Value) -> Option<String> {
         .or_else(|| v.as_u64().map(|n| n.to_string()))
 }
 
+fn val_as_i64(v: &Value) -> Option<i64> {
+    v.as_i64()
+        .or_else(|| v.as_u64().and_then(|n| i64::try_from(n).ok()))
+        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
+}
+
+fn val_as_i32(v: &Value) -> Option<i32> {
+    val_as_i64(v).and_then(|n| i32::try_from(n).ok())
+}
+
 fn format_rubika_time(v: &Value) -> Option<String> {
-    let ts = v
-        .as_i64()
-        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))?;
+    let ts = val_as_i64(v)?;
     if ts <= 0 {
         return None;
     }
     let secs = if ts > 1_000_000_000_000 { ts / 1000 } else { ts };
     chrono::DateTime::from_timestamp(secs, 0)
         .map(|dt| dt.with_timezone(&chrono::Local).format("%H:%M").to_string())
+}
+
+fn format_duration_mmss(secs: Option<i32>) -> Option<String> {
+    let s = secs.filter(|&n| n > 0)?;
+    Some(format!("{}:{:02}", s / 60, s % 60))
 }
 
 fn rubika_initials(title: &str) -> String {
@@ -675,41 +1159,469 @@ fn rubika_initials(title: &str) -> String {
     }
 }
 
-fn extract_rubika_message_text(m: &Value) -> String {
-    if let Some(txt) = m["text"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        return txt.to_string();
+pub fn extract_rubika_avatar(ch: &Value) -> (Option<String>, Option<String>, Option<i32>) {
+    let av = [&ch["abs_object"]["avatar_thumbnail"], &ch["avatar_thumbnail"]]
+        .into_iter()
+        .find(|v| !v.is_null());
+    let Some(av) = av else {
+        return (None, None, None);
+    };
+    let fid = val_as_id(&av["file_id"]);
+    let hash = av["access_hash_rec"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let dc_id = val_as_i32(&av["dc_id"]);
+    match (fid, hash) {
+        (Some(f), Some(h)) => (Some(f), Some(h), Some(dc_id.unwrap_or(1))),
+        _ => (None, None, None),
     }
-    if !m["sticker"].is_null() {
-        return "🎨 استیکر".to_string();
+}
+
+fn normalize_thumb_data_url(v: &Value) -> Option<String> {
+    let raw = v.as_str()?.trim();
+    if raw.is_empty() {
+        return None;
     }
-    if !m["poll"].is_null() {
-        let q = m["poll"]["question"].as_str().unwrap_or("").trim();
-        return if q.is_empty() {
+    if raw.starts_with("data:") {
+        Some(raw.to_string())
+    } else {
+        Some(format!("data:image/jpeg;base64,{raw}"))
+    }
+}
+
+fn normalize_rubika_mime(raw: &str, kind: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.contains('/') {
+        return trimmed;
+    }
+    match trimmed.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" | "aac" => "audio/mp4",
+        "pdf" => "application/pdf",
+        _ => match kind {
+            "photo" => "image/jpeg",
+            "sticker" => "image/webp",
+            "gif" => "image/gif",
+            "video" => "video/mp4",
+            "voice" => "audio/ogg",
+            "audio" => "audio/mpeg",
+            _ => "application/octet-stream",
+        },
+    }
+    .to_string()
+}
+
+fn default_ext_for_kind(kind: &str, mime_raw: &str) -> &'static str {
+    let m = mime_raw.trim().to_ascii_lowercase();
+    if !m.is_empty() && !m.contains('/') && m.len() <= 6 {
+        return match m.as_str() {
+            "jpg" | "jpeg" => "jpg",
+            "png" => "png",
+            "webp" => "webp",
+            "gif" => "gif",
+            "mp4" => "mp4",
+            "webm" => "webm",
+            "mov" => "mov",
+            "mp3" => "mp3",
+            "ogg" | "opus" => "ogg",
+            "wav" => "wav",
+            "pdf" => "pdf",
+            _ => match kind {
+                "photo" => "jpg",
+                "sticker" => "webp",
+                "gif" => "gif",
+                "video" => "mp4",
+                "voice" => "ogg",
+                "audio" => "mp3",
+                _ => "bin",
+            },
+        };
+    }
+    match kind {
+        "photo" => "jpg",
+        "sticker" => "webp",
+        "gif" => "gif",
+        "video" => "mp4",
+        "voice" => "ogg",
+        "audio" => "mp3",
+        _ => "bin",
+    }
+}
+
+pub fn extract_rubika_media(m: &Value) -> Option<MediaAttachment> {
+    if let Some(fi) = m.get("file_inline").filter(|v| !v.is_null() && v.is_object()) {
+        let fid = val_as_id(&fi["file_id"])?;
+        let access_hash = fi["access_hash_rec"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string();
+        let dc_id = val_as_i32(&fi["dc_id"]).unwrap_or(1);
+        let raw_type = fi["type"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+        let raw_mime = fi["mime"].as_str().unwrap_or("").trim();
+        let raw_name = fi["file_name"].as_str().unwrap_or("").trim();
+        let raw_mime_l = raw_mime.to_ascii_lowercase();
+        let raw_name_l = raw_name.to_ascii_lowercase();
+
+        let kind = match raw_type.as_str() {
+            "image" | "photo" => "photo",
+            "video" | "round" => "video",
+            "gif" => "gif",
+            "voice" => "voice",
+            "music" | "audio" => "audio",
+            _ => {
+                if raw_mime_l == "gif" || raw_name_l.ends_with(".gif") {
+                    "gif"
+                } else if matches!(raw_mime_l.as_str(), "jpg" | "jpeg" | "png" | "webp" | "image/jpeg" | "image/png" | "image/webp")
+                    || raw_name_l.ends_with(".jpg")
+                    || raw_name_l.ends_with(".jpeg")
+                    || raw_name_l.ends_with(".png")
+                    || raw_name_l.ends_with(".webp")
+                {
+                    "photo"
+                } else if matches!(raw_mime_l.as_str(), "mp4" | "webm" | "mov" | "video/mp4" | "video/webm")
+                    || raw_name_l.ends_with(".mp4")
+                    || raw_name_l.ends_with(".webm")
+                    || raw_name_l.ends_with(".mov")
+                {
+                    "video"
+                } else if matches!(raw_mime_l.as_str(), "ogg" | "opus" | "wav" | "audio/ogg") {
+                    "voice"
+                } else if matches!(raw_mime_l.as_str(), "mp3" | "m4a" | "aac" | "audio/mpeg") {
+                    "audio"
+                } else {
+                    "document"
+                }
+            }
+        }
+        .to_string();
+
+        let mime_type = normalize_rubika_mime(raw_mime, &kind);
+        let file_name = if !raw_name.is_empty() {
+            raw_name.to_string()
+        } else {
+            let ext = default_ext_for_kind(&kind, raw_mime);
+            format!("{kind}_{fid}.{ext}")
+        };
+        let file_size = val_as_i64(&fi["size"]).unwrap_or(0);
+        let width = val_as_i32(&fi["width"]);
+        let height = val_as_i32(&fi["height"]);
+        let duration_secs = val_as_i32(&fi["time"]);
+        let thumb_data_url = normalize_thumb_data_url(&fi["thumb_inline"]);
+
+        return Some(MediaAttachment {
+            kind,
+            file_id: fid,
+            access_hash,
+            storage_version: Some(dc_id),
+            file_size,
+            file_name,
+            mime_type,
+            thumb_data_url,
+            width,
+            height,
+            duration_secs,
+        });
+    }
+
+    if let Some(st) = m.get("sticker").filter(|v| !v.is_null() && v.is_object()) {
+        let sf = st.get("file").filter(|v| !v.is_null()).unwrap_or(st);
+        let fid = val_as_id(&sf["file_id"])?;
+        let access_hash = sf["access_hash_rec"]
+            .as_str()
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let dc_id = val_as_i32(&sf["dc_id"]).unwrap_or(1);
+        let raw_mime = sf["mime"].as_str().unwrap_or("webp").trim();
+        let file_size = val_as_i64(&sf["size"]).unwrap_or(0);
+        let emoji = st["emoji_character"].as_str().unwrap_or("").trim();
+        let file_name = if emoji.is_empty() {
+            format!("sticker_{fid}.webp")
+        } else {
+            format!("استیکر {emoji}.webp")
+        };
+        return Some(MediaAttachment {
+            kind: "sticker".to_string(),
+            file_id: fid,
+            access_hash,
+            storage_version: Some(dc_id),
+            file_size,
+            file_name,
+            mime_type: normalize_rubika_mime(raw_mime, "sticker"),
+            thumb_data_url: None,
+            width: None,
+            height: None,
+            duration_secs: None,
+        });
+    }
+
+    None
+}
+
+fn format_rubika_event_text(ev: &Value, pnames: &HashMap<String, String>) -> String {
+    let performer = ev["performer_object"]["object_guid"]
+        .as_str()
+        .and_then(|g| pnames.get(g))
+        .cloned();
+    let title = ev["title"].as_str().map(str::trim).unwrap_or("");
+    let ev_type = ev["type"].as_str().unwrap_or("");
+    match ev_type {
+        "GroupCreated" => {
+            if title.is_empty() {
+                "ℹ️ گروه ایجاد شد".to_string()
+            } else {
+                format!("ℹ️ گروه «{title}» ایجاد شد")
+            }
+        }
+        "ChannelCreated" => {
+            if title.is_empty() {
+                "ℹ️ کانال ایجاد شد".to_string()
+            } else {
+                format!("ℹ️ کانال «{title}» ایجاد شد")
+            }
+        }
+        "TitleUpdate" => {
+            if title.is_empty() {
+                "✏️ نام گفتگو تغییر کرد".to_string()
+            } else {
+                format!("✏️ نام گفتگو به «{title}» تغییر یافت")
+            }
+        }
+        "PhotoUpdate" => "🖼️ تصویر نمایه گفتگو به‌روزرسانی شد".to_string(),
+        "RemovePhoto" => "🖼️ تصویر نمایه گفتگو حذف شد".to_string(),
+        "JoinedGroupByLink" => performer
+            .map(|p| format!("👤 {p} با لینک دعوت عضو شد"))
+            .unwrap_or_else(|| "👤 کاربر با لینک دعوت عضو شد".to_string()),
+        "AddedGroupMembers" => {
+            let count = ev["peer_objects"].as_array().map(|a| a.len()).unwrap_or(0);
+            if count > 0 {
+                format!("👥 {count} عضو جدید اضافه شد")
+            } else {
+                "👥 عضو جدید به گفتگو اضافه شد".to_string()
+            }
+        }
+        "LeaveGroup" => performer
+            .map(|p| format!("👋 {p} گفتگو را ترک کرد"))
+            .unwrap_or_else(|| "👋 یکی از اعضا گفتگو را ترک کرد".to_string()),
+        "RemoveGroupMembers" => "🚫 یکی از اعضا از گفتگو حذف شد".to_string(),
+        "PinnedMessageUpdated" => "📌 پیام سنجاق‌شده تغییر یافت".to_string(),
+        _ => "ℹ️ رویداد گفتگو".to_string(),
+    }
+}
+
+fn format_rubika_fallback_text(m: &Value, pnames: &HashMap<String, String>) -> String {
+    if let Some(st) = m.get("sticker").filter(|v| !v.is_null()) {
+        let emoji = st["emoji_character"].as_str().unwrap_or("").trim();
+        return if emoji.is_empty() {
+            "🎨 استیکر".to_string()
+        } else {
+            format!("🎨 استیکر {emoji}")
+        };
+    }
+    if let Some(poll) = m.get("poll").filter(|v| !v.is_null()) {
+        let q = poll["question"].as_str().unwrap_or("").trim();
+        let mut lines = vec![if q.is_empty() {
             "📊 نظرسنجی".to_string()
         } else {
             format!("📊 نظرسنجی: {q}")
+        }];
+        if let Some(opts) = poll["options"].as_array() {
+            for opt in opts.iter().take(8) {
+                let ot = opt["text"].as_str().or_else(|| opt.as_str()).unwrap_or("").trim();
+                let votes = val_as_i64(&opt["voter_count"]).unwrap_or(0);
+                if !ot.is_empty() {
+                    if votes > 0 {
+                        lines.push(format!("• {ot} ({votes} رأی)"));
+                    } else {
+                        lines.push(format!("• {ot}"));
+                    }
+                }
+            }
+        }
+        return lines.join("\n");
+    }
+    if let Some(loc) = m.get("location").filter(|v| !v.is_null()) {
+        let lat = loc["latitude"].as_f64();
+        let lon = loc["longitude"].as_f64();
+        return match (lat, lon) {
+            (Some(la), Some(lo)) => format!("📍 موقعیت مکانی ({la:.5}, {lo:.5})"),
+            _ => "📍 موقعیت مکانی".to_string(),
         };
     }
-    if let Some(fi) = m.get("file_inline").filter(|v| !v.is_null()) {
-        let kind = fi["type"].as_str().unwrap_or("");
-        let name = fi["file_name"].as_str().unwrap_or("").trim();
-        return match kind {
-            "Image" => "📷 تصویر".to_string(),
-            "Video" => "🎬 ویدیو".to_string(),
-            "Voice" => "🎤 پیام صوتی".to_string(),
-            "Music" => "🎵 فایل صوتی".to_string(),
-            "Gif" => "🎞️ گیف".to_string(),
-            _ if !name.is_empty() => format!("📎 {name}"),
-            _ => "📎 فایل ضمیمه".to_string(),
+    if let Some(cm) = m.get("contact_message").filter(|v| !v.is_null()) {
+        let first = cm["first_name"].as_str().unwrap_or("").trim();
+        let last = cm["last_name"].as_str().unwrap_or("").trim();
+        let name = format!("{first} {last}").trim().to_string();
+        let phone = cm["phone_number"].as_str().unwrap_or("").trim();
+        return match (name.is_empty(), phone.is_empty()) {
+            (false, false) => format!("👤 مخاطب: {name} ({phone})"),
+            (false, true) => format!("👤 مخاطب: {name}"),
+            (true, false) => format!("👤 مخاطب: {phone}"),
+            (true, true) => "👤 مخاطب".to_string(),
         };
     }
-    if !m["event_data"].is_null() {
-        return "ℹ️ رویداد گفتگو".to_string();
+    if let Some(rp) = m.get("rubino_post_data").filter(|v| !v.is_null()) {
+        let cap = rp["caption"].as_str().unwrap_or("").trim();
+        return if cap.is_empty() {
+            "🎬 پست روبینو".to_string()
+        } else {
+            format!("🎬 پست روبینو: {cap}")
+        };
     }
-    if !m["location"].is_null() {
-        return "📍 موقعیت مکانی".to_string();
+    if let Some(lv) = m.get("live_data").filter(|v| !v.is_null()) {
+        let title = lv["title"].as_str().unwrap_or("").trim();
+        return if title.is_empty() {
+            "🔴 پخش زنده".to_string()
+        } else {
+            format!("🔴 پخش زنده: {title}")
+        };
+    }
+    if let Some(ev) = m.get("event_data").filter(|v| !v.is_null()) {
+        return format_rubika_event_text(ev, pnames);
     }
     "💬 پیام".to_string()
+}
+
+pub fn extract_rubika_last_preview(m: &Value) -> String {
+    let txt = m["text"].as_str().map(str::trim).unwrap_or("");
+    if let Some(media) = extract_rubika_media(m) {
+        let tag = match media.kind.as_str() {
+            "photo" => "📷 تصویر",
+            "video" => "🎬 ویدیو",
+            "voice" => "🎤 پیام صوتی",
+            "audio" => "🎵 فایل صوتی",
+            "gif" => "🎞️ گیف",
+            "sticker" => "🎨 استیکر",
+            _ => "📎 فایل",
+        };
+        return if txt.is_empty() {
+            if media.kind == "document" && !media.file_name.is_empty() {
+                format!("📎 {}", media.file_name)
+            } else {
+                tag.to_string()
+            }
+        } else {
+            format!("{tag}: {txt}")
+        };
+    }
+    if !txt.is_empty() {
+        return txt.to_string();
+    }
+    format_rubika_fallback_text(m, &HashMap::new())
+}
+
+pub fn parse_rubika_message(
+    m: &Value,
+    pnames: &HashMap<String, String>,
+    my_guid: &str,
+    idx: usize,
+) -> (i64, ChatMessage) {
+    let id_str = val_as_id(&m["message_id"]).unwrap_or_else(|| format!("msg-{idx}"));
+    let sort_key = val_as_i64(&m["time"])
+        .or_else(|| id_str.parse::<i64>().ok())
+        .unwrap_or(idx as i64);
+    let author = m["author_object_guid"].as_str().unwrap_or("").to_string();
+    let outgoing =
+        (!my_guid.is_empty() && author == my_guid) || m["is_mine"].as_bool().unwrap_or(false);
+    let sender = if outgoing {
+        "شما".to_string()
+    } else {
+        m["author_title"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| pnames.get(&author).cloned())
+            .unwrap_or_else(|| "کاربر".to_string())
+    };
+    let time = format_rubika_time(&m["time"]).unwrap_or_else(|| "اکنون".to_string());
+    let media = extract_rubika_media(m);
+    let is_voice = media.as_ref().map(|x| x.kind == "voice").unwrap_or(false);
+    let voice_duration = if is_voice {
+        format_duration_mmss(media.as_ref().and_then(|x| x.duration_secs))
+    } else {
+        None
+    };
+
+    let raw_caption = m["text"].as_str().map(str::trim).unwrap_or("").to_string();
+    let mut body = if !raw_caption.is_empty() {
+        raw_caption
+    } else if media.is_some() {
+        // Rendered natively via MediaBubble; avoid showing a bare placeholder string like "ویدیو".
+        String::new()
+    } else {
+        format_rubika_fallback_text(m, pnames)
+    };
+
+    if let Some(fwd) = m.get("forwarded_from").filter(|v| !v.is_null()) {
+        let fwd_guid = fwd["object_guid"].as_str().unwrap_or("");
+        let fwd_name = pnames
+            .get(fwd_guid)
+            .cloned()
+            .unwrap_or_else(|| "کانال / کاربر".to_string());
+        body = if body.is_empty() {
+            format!("↪ هدایت‌شده از {fwd_name}")
+        } else {
+            format!("↪ هدایت‌شده از {fwd_name}:\n{body}")
+        };
+    }
+
+    let reply_to = val_as_id(&m["reply_to_message_id"]).map(|rid| format!("پاسخ به #{rid}"));
+
+    (
+        sort_key,
+        ChatMessage {
+            id: id_str,
+            sender,
+            text: body,
+            time,
+            outgoing,
+            status: "read".to_string(),
+            reply_to,
+            reactions: vec![],
+            is_voice,
+            voice_duration,
+            media,
+        },
+    )
+}
+
+fn detect_mime(bytes: &[u8]) -> String {
+    if bytes.starts_with(b"\xFF\xD8\xFF") {
+        "image/jpeg".to_string()
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1A\n") {
+        "image/png".to_string()
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp".to_string()
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif".to_string()
+    } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+        "video/mp4".to_string()
+    } else if bytes.starts_with(b"\x1A\x45\xDF\xA3") {
+        "video/webm".to_string()
+    } else if bytes.starts_with(b"OggS") {
+        "audio/ogg".to_string()
+    } else if bytes.starts_with(b"ID3") || (bytes.len() >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
+        "audio/mpeg".to_string()
+    } else if bytes.starts_with(b"%PDF") {
+        "application/pdf".to_string()
+    } else {
+        "application/octet-stream".to_string()
+    }
 }
 
 pub fn normalize_ir_phone(input: &str) -> Result<String, String> {
@@ -733,6 +1645,12 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
             category: "private".to_string(),
             avatar_initials: "ذ".to_string(),
             avatar_color: "#1E88E5".to_string(),
+            avatar_file_id: None,
+            avatar_access_hash: None,
+            avatar_storage_version: None,
+            handle: None,
+            is_official: false,
+            is_bot: false,
             last_message: "فضای ابری رمزنگاری‌شده شخصی".to_string(),
             last_time: "۱۵:۱۰".to_string(),
             unread: 0,
@@ -749,6 +1667,9 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
                 status: "read".to_string(),
                 reply_to: None,
                 reactions: vec![ReactionItem { emoji: "💙".to_string(), count: 1, me: true }],
+                is_voice: false,
+                voice_duration: None,
+                media: None,
             }],
         },
         ChatDialog {
@@ -757,6 +1678,12 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
             category: "channel".to_string(),
             avatar_initials: "رب".to_string(),
             avatar_color: "#00BFA5".to_string(),
+            avatar_file_id: None,
+            avatar_access_hash: None,
+            avatar_storage_version: None,
+            handle: Some("rubika".to_string()),
+            is_official: true,
+            is_bot: false,
             last_message: "نسخه جدید پیام‌رسان و سرویس‌های روبینو".to_string(),
             last_time: "۱۴:۰۵".to_string(),
             unread: 4,
@@ -773,6 +1700,9 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
                 status: "read".to_string(),
                 reply_to: None,
                 reactions: vec![ReactionItem { emoji: "🔥".to_string(), count: 310, me: true }],
+                is_voice: false,
+                voice_duration: None,
+                media: None,
             }],
         },
         ChatDialog {
@@ -781,6 +1711,12 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
             category: "group".to_string(),
             avatar_initials: "طم".to_string(),
             avatar_color: "#5E35B1".to_string(),
+            avatar_file_id: None,
+            avatar_access_hash: None,
+            avatar_storage_version: None,
+            handle: None,
+            is_official: false,
+            is_bot: false,
             last_message: "مهسا: انیمیشن اسپرینگ چت‌باکس فوق‌العاده نرم شده!".to_string(),
             last_time: "۱۲:۴۰".to_string(),
             unread: 2,
@@ -797,6 +1733,9 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
                 status: "read".to_string(),
                 reply_to: None,
                 reactions: vec![ReactionItem { emoji: "✨".to_string(), count: 14, me: false }],
+                is_voice: false,
+                voice_duration: None,
+                media: None,
             }],
         },
         ChatDialog {
@@ -805,6 +1744,12 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
             category: "private".to_string(),
             avatar_initials: "ار".to_string(),
             avatar_color: "#00897B".to_string(),
+            avatar_file_id: None,
+            avatar_access_hash: None,
+            avatar_storage_version: None,
+            handle: Some("amir_dev".to_string()),
+            is_official: false,
+            is_bot: false,
             last_message: "کلیدهای AES و امضای RSA بدون مشکل روی سرور تست شد".to_string(),
             last_time: "دیروز".to_string(),
             unread: 0,
@@ -821,7 +1766,84 @@ fn build_rubika_preview_dialogs() -> Vec<ChatDialog> {
                 status: "read".to_string(),
                 reply_to: None,
                 reactions: vec![],
+                is_voice: false,
+                voice_duration: None,
+                media: None,
             }],
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_avatar_and_video_image_sticker_messages() {
+        let ch = json!({
+            "object_guid": "u0ABC",
+            "abs_object": {
+                "avatar_thumbnail": {
+                    "file_id": 99123456,
+                    "dc_id": 14,
+                    "access_hash_rec": "HASH_AV"
+                }
+            }
+        });
+        let (fid, hash, dc) = extract_rubika_avatar(&ch);
+        assert_eq!(fid.as_deref(), Some("99123456"));
+        assert_eq!(hash.as_deref(), Some("HASH_AV"));
+        assert_eq!(dc, Some(14));
+
+        let pnames = HashMap::new();
+        let vid_msg = json!({
+            "message_id": 1001,
+            "time": 1700000000,
+            "author_object_guid": "u0ABC",
+            "file_inline": {
+                "file_id": 555666,
+                "dc_id": 7,
+                "access_hash_rec": "VID_HASH",
+                "type": "Video",
+                "mime": "mp4",
+                "file_name": "clip.mp4",
+                "size": 204800,
+                "thumb_inline": "AAAA",
+                "time": 19
+            }
+        });
+        let (_, parsed_vid) = parse_rubika_message(&vid_msg, &pnames, "u0ME", 0);
+        assert_eq!(parsed_vid.text, "");
+        let med = parsed_vid.media.expect("video attachment");
+        assert_eq!(med.kind, "video");
+        assert_eq!(med.file_id, "555666");
+        assert_eq!(med.storage_version, Some(7));
+        assert_eq!(med.mime_type, "video/mp4");
+        assert_eq!(
+            med.thumb_data_url.as_deref(),
+            Some("data:image/jpeg;base64,AAAA")
+        );
+
+        let sticker_msg = json!({
+            "message_id": 1002,
+            "time": 1700000010,
+            "author_object_guid": "u0ME",
+            "sticker": {
+                "emoji_character": "🔥",
+                "file": {
+                    "file_id": "777888",
+                    "dc_id": "3",
+                    "access_hash_rec": "ST_HASH",
+                    "mime": "webp",
+                    "size": 32100
+                }
+            }
+        });
+        let (_, parsed_st) = parse_rubika_message(&sticker_msg, &pnames, "u0ME", 1);
+        assert!(parsed_st.outgoing);
+        let st_med = parsed_st.media.expect("sticker attachment");
+        assert_eq!(st_med.kind, "sticker");
+        assert_eq!(st_med.storage_version, Some(3));
+        assert_eq!(st_med.mime_type, "image/webp");
+    }
 }

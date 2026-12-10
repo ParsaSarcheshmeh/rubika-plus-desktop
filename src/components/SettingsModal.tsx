@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Bell,
   Dices,
   FileJson,
+  HardDrive,
   KeyRound,
   LogOut,
   Palette,
@@ -11,6 +12,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -80,11 +82,24 @@ export function SettingsModal({
   const [tab, setTab] = useState<'appearance' | 'privacy' | 'behavior' | 'account'>('appearance');
   const [prefs, setPrefs] = useState<AppPreferences>(session.prefs);
   const [pinInput, setPinInput] = useState('');
+  const [cacheBytes, setCacheBytes] = useState(0);
+
+  useEffect(() => {
+    void invoke<number>('get_media_cache_size')
+      .then(setCacheBytes)
+      .catch(() => {});
+  }, []);
 
   const commitPrefs = async (next: AppPreferences) => {
     setPrefs(next);
     const updated = await invoke<StoredSession>('save_preferences', { prefs: next });
     onUpdateSession(updated);
+  };
+
+  const handleClearCache = async () => {
+    const freed = await invoke<number>('clear_media_cache');
+    setCacheBytes(0);
+    onToast(`کش رسانه‌ها پاک شد (${(freed / (1024 * 1024)).toFixed(2)} MB)`);
   };
 
   const toggleGhost = async () => {
@@ -557,6 +572,40 @@ export function SettingsModal({
                   </button>
                   <input type="checkbox" checked={privacy.strip_fingerprints} onChange={toggleFingerprints} className="rubika-check" />
                 </div>
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>بارگذاری خودکار تصاویر و استیکرها</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>خاموش کردن برای کاهش درخواست خودکار به CDN</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.auto_load_media ?? true}
+                  onChange={() => void commitPrefs({ ...prefs, auto_load_media: !(prefs.auto_load_media ?? true) })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="setting-block" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <HardDrive size={16} color="var(--tg-accent)" />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>حافظه پنهان رسانه‌ها</div>
+                    <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>
+                      حجم فعلی: {(cacheBytes / (1024 * 1024)).toFixed(2)} MB
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ width: 'auto', marginTop: 0, padding: '6px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                  onClick={() => void handleClearCache()}
+                >
+                  <Trash2 size={14} />
+                  <span>پاک کردن کش</span>
+                </button>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>

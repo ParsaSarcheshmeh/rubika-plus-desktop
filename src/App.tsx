@@ -9,6 +9,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronUp,
+  Download,
   Film,
   Forward,
   LayoutGrid,
@@ -37,7 +38,9 @@ import { ForwardModal } from './components/ForwardModal';
 import { LinkGuardModal } from './components/LinkGuardModal';
 import { LockScreen } from './components/LockScreen';
 import { LoginView } from './components/LoginView';
+import { MediaBubble } from './components/MediaBubble';
 import { NavDrawer } from './components/NavDrawer';
+import { PeerAvatar, PeerBadges } from './components/PeerAvatar';
 import { PrivacyDrawer } from './components/PrivacyDrawer';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleBar } from './components/TitleBar';
@@ -145,6 +148,7 @@ export function App() {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
   const [toast, setToast] = useState('');
 
   const scrollBoxRef = useRef<HTMLDivElement>(null);
@@ -153,6 +157,7 @@ export function App() {
   const forceBottomUntilRef = useRef<number>(Date.now() + 1800);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const activeIdRef = useRef('');
 
   activeIdRef.current = activeId;
@@ -262,6 +267,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (lightbox) return setLightbox(null);
         if (contextMenu) return setContextMenu(null);
         if (forwardMsg) return setForwardMsg(null);
         if (showNavDrawer) return setShowNavDrawer(false);
@@ -281,7 +287,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [contextMenu, forwardMsg, showNavDrawer, showEmojis, chatSearchOpen, editingMsg, replyToMsg]);
+  }, [lightbox, contextMenu, forwardMsg, showNavDrawer, showEmojis, chatSearchOpen, editingMsg, replyToMsg]);
 
   const unreadByFolder = useMemo(() => {
     const map: Record<string, number> = { all: 0, private: 0, group: 0, channel: 0, bot: 0 };
@@ -544,6 +550,50 @@ export function App() {
     }
   };
 
+  const uploadLocalFile = (file: File) => {
+    if (!activeChat) return;
+    if (file.size > 20 * 1024 * 1024) {
+      showToast('حداکثر حجم فایل ارسالی ۲۰ مگابایت است');
+      return;
+    }
+    const targetChatId = activeChat.id;
+    const caption = draft.trim();
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const result = String(reader.result || '');
+      const base64Data = result.includes(',') ? result.split(',')[1] : result;
+      try {
+        showToast(`در حال ارسال ${file.name}...`);
+        lockBottomWindow(1500);
+        const msg = await invoke<ChatMessage>('send_rubika_file', {
+          chatId: targetChatId,
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          base64Data,
+          caption,
+        });
+        setCurrentDraft('');
+        setNewMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+        setDialogs((prev) =>
+          prev.map((d) =>
+            d.id === targetChatId
+              ? { ...d, last_message: `📎 ${file.name}`, last_time: msg.time, messages: [...d.messages, msg] }
+              : d
+          )
+        );
+      } catch (err) {
+        showToast(String(err));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFileChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) uploadLocalFile(file);
+  };
+
   const handleReaction = async (messageId: string, emoji: string) => {
     if (!activeChat) return;
     setDialogs(
@@ -762,19 +812,18 @@ export function App() {
                   setContextMenu({ kind: 'dialog', x: e.clientX, y: e.clientY, dialog: d, isMuted });
                 }}
               >
-                <div
+                <PeerAvatar
+                  dialog={d}
                   className="avatar-circle tg-dialog-avatar"
-                  style={{ background: isSaved ? 'var(--tg-accent)' : d.avatar_color }}
-                >
-                  {isSaved ? <Bookmark size={20} color="#fff" /> : d.avatar_initials}
-                  {d.online && !isSaved && <span className="online-dot" />}
-                </div>
+                  isSaved={isSaved}
+                  showOnline
+                />
 
                 <div className="tg-dialog-body">
                   <div className="tg-dialog-top">
                     <span className="tg-dialog-name">
                       <span className="tg-dialog-name-text">{d.title}</span>
-                      {d.verified && <BadgeCheck size={14} className="tg-verified-icon" />}
+                      <PeerBadges dialog={d} iconSize={14} />
                       {isMuted && <BellOff size={12} className="tg-muted-icon" />}
                     </span>
                     <span className="tg-dialog-time-wrap">
@@ -841,20 +890,17 @@ export function App() {
                 onClick={() => setShowInfoPanel((v) => !v)}
                 title="کلیک برای مشاهده اطلاعات گفتگو"
               >
-                <div
+                <PeerAvatar
+                  dialog={activeChat}
                   className="avatar-circle"
-                  style={{
-                    width: 40,
-                    height: 40,
-                    background: activeChat.id === 'saved' ? 'var(--tg-accent)' : activeChat.avatar_color,
-                  }}
-                >
-                  {activeChat.id === 'saved' ? <Bookmark size={18} color="#fff" /> : activeChat.avatar_initials}
-                </div>
+                  size={40}
+                  iconSize={18}
+                  isSaved={activeChat.id === 'saved'}
+                />
                 <div style={{ minWidth: 0 }}>
                   <div className="tg-peer-title">
                     <span>{activeChat.title}</span>
-                    {activeChat.verified && <BadgeCheck size={15} color="var(--tg-accent)" />}
+                    <PeerBadges dialog={activeChat} iconSize={15} />
                   </div>
                   <div className="tg-peer-sub">
                     {activeChat.online ? <span className="tg-online-text">{activeChat.subtitle}</span> : activeChat.subtitle}
@@ -882,7 +928,9 @@ export function App() {
                 <div className="tg-pinned-stripe" />
                 <div className="tg-pinned-content">
                   <div className="tg-pinned-label">پیام سنجاق‌شده</div>
-                  <div className="tg-pinned-text">{pinnedMessage.text}</div>
+                  <div className="tg-pinned-text">
+                    {pinnedMessage.text || pinnedMessage.media?.file_name || 'پیام رسانه‌ای'}
+                  </div>
                 </div>
                 <button
                   className="icon-btn"
@@ -1040,7 +1088,16 @@ export function App() {
                           </div>
                         )}
 
-                        {voiceMatch ? (
+                        {m.media && (
+                          <MediaBubble
+                            media={m.media}
+                            autoLoad={session.prefs?.auto_load_media ?? true}
+                            onOpenLightbox={(src, name) => setLightbox({ src, name })}
+                            onToast={showToast}
+                          />
+                        )}
+
+                        {(voiceMatch || (m.is_voice && !m.media)) ? (
                           <div className={`voice-bar ${isPlaying ? 'playing' : ''}`}>
                             <button
                               type="button"
@@ -1060,13 +1117,15 @@ export function App() {
                                 <span key={i} className={isPlaying ? 'wave-active' : ''} style={{ height: h }} />
                               ))}
                             </div>
-                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{voiceMatch[1]}</span>
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                              {voiceMatch ? voiceMatch[1] : m.voice_duration || '0:15'}
+                            </span>
                           </div>
-                        ) : (
+                        ) : displayBody ? (
                           <div className="tg-msg-text">
                             {renderRichMessageText(displayBody, chatSearchQuery, handleOpenExternalLink)}
                           </div>
-                        )}
+                        ) : null}
 
                         <div className="tg-msg-meta">
                           {m.reactions.length > 0 && (
@@ -1190,7 +1249,9 @@ export function App() {
                         {editingMsg ? 'ویرایش پیام' : `پاسخ به ${replyToMsg?.sender}`}
                       </div>
                       <div className="tg-composer-banner-text">
-                        {editingMsg ? editingMsg.text : replyToMsg?.text}
+                        {editingMsg
+                          ? editingMsg.text
+                          : replyToMsg?.text || replyToMsg?.media?.file_name || 'پیام رسانه‌ای'}
                       </div>
                     </div>
                     <button
@@ -1250,9 +1311,15 @@ export function App() {
                         }
                       }}
                     />
-                    <button type="button" className="icon-btn" onClick={() => showToast('ارسال امن فایل')} title="پیوست">
+                    <button type="button" className="icon-btn" onClick={() => fileInputRef.current?.click()} title="پیوست فایل یا تصویر">
                       <Paperclip size={19} />
                     </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      style={{ display: 'none' }}
+                      onChange={handleFileChosen}
+                    />
                     {draft.trim() || editingMsg ? (
                       <button type="button" className="tg-action-fab send-mode" onClick={() => void submitMessage()}>
                         {editingMsg ? <Check size={19} /> : <Send size={18} />}
@@ -1325,7 +1392,7 @@ export function App() {
           composerRef.current?.focus();
         }}
         onCopy={(msg) => {
-          void navigator.clipboard.writeText(msg.text);
+          void navigator.clipboard.writeText(msg.text || msg.media?.file_name || '');
           showToast('متن پیام کپی شد');
         }}
         onPinMessage={(msg) => {
@@ -1393,6 +1460,25 @@ export function App() {
 
       {locked && (
         <LockScreen appName="روبیکا" onUnlocked={() => setLocked(false)} onPanicWipe={() => void handleLogout()} />
+      )}
+
+      {lightbox && (
+        <div className="lightbox-backdrop" onClick={() => setLightbox(null)}>
+          <div className="lightbox-card" onClick={(e) => e.stopPropagation()}>
+            <div className="lightbox-bar">
+              <span>{lightbox.name}</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <a href={lightbox.src} download={lightbox.name} className="icon-btn" style={{ color: '#fff' }}>
+                  <Download size={18} />
+                </a>
+                <button className="icon-btn" style={{ color: '#fff' }} onClick={() => setLightbox(null)}>
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <img src={lightbox.src} alt={lightbox.name} className="lightbox-img" />
+          </div>
+        </div>
       )}
 
       {toast && <div className="toast-banner">{toast}</div>}

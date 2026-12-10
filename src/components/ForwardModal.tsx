@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BadgeCheck, Forward, Search, X } from 'lucide-react';
+import { Forward, Search, X } from 'lucide-react';
+import { PeerAvatar, PeerBadges } from './PeerAvatar';
 import type { ChatDialog, ChatMessage } from '../types';
 
 interface Props {
@@ -31,7 +32,7 @@ export function ForwardModal({ message, dialogs, onClose, onSelectTarget }: Prop
 
         <div className="tg-forward-preview">
           <span style={{ color: 'var(--tg-accent)', fontWeight: 700 }}>{message.sender}: </span>
-          <span>{message.text}</span>
+          <span>{message.text || message.media?.file_name || 'پیام رسانه‌ای'}</span>
         </div>
 
         <div className="tg-forward-search">
@@ -47,13 +48,11 @@ export function ForwardModal({ message, dialogs, onClose, onSelectTarget }: Prop
         <div className="tg-forward-list">
           {filtered.map((d) => (
             <button key={d.id} className="tg-forward-row" onClick={() => onSelectTarget(d.id)}>
-              <div className="avatar-circle" style={{ width: 40, height: 40, background: d.avatar_color }}>
-                {d.avatar_initials}
-              </div>
+              <PeerAvatar dialog={d} className="avatar-circle" size={40} iconSize={18} />
               <div style={{ flex: 1, minWidth: 0, textAlign: 'right' }}>
                 <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 4 }}>
                   <span>{d.title}</span>
-                  {d.verified && <BadgeCheck size={14} color="var(--tg-accent)" />}
+                  <PeerBadges dialog={d} iconSize={14} />
                 </div>
                 <div style={{ fontSize: '0.73rem', color: 'var(--text-secondary)' }}>{d.subtitle}</div>
               </div>

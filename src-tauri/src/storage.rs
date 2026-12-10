@@ -24,6 +24,7 @@ pub struct AppPreferences {
     pub privacy_blur: bool,
     pub guard_links: bool,
     pub auto_lock_mins: u32,
+    pub auto_load_media: bool,
     pub send_on_enter: bool,
     pub sound_enabled: bool,
 }
@@ -49,6 +50,7 @@ impl Default for AppPreferences {
             privacy_blur: false,
             guard_links: true,
             auto_lock_mins: 0,
+            auto_load_media: true,
             send_on_enter: true,
             sound_enabled: true,
         }
@@ -100,6 +102,38 @@ impl Default for StoredSession {
 fn config_dir() -> Result<PathBuf, String> {
     let base = dirs::config_dir().ok_or_else(|| "Cannot determine config directory".to_string())?;
     Ok(base.join("rubika-client-privacy"))
+}
+
+pub fn media_cache_dir() -> Result<PathBuf, String> {
+    let base = dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("rubika-client-media");
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed creating cache dir: {e}"))?;
+    Ok(dir)
+}
+
+pub fn media_cache_bytes() -> u64 {
+    let Ok(dir) = media_cache_dir() else {
+        return 0;
+    };
+    fs::read_dir(dir)
+        .ok()
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter_map(|e| e.metadata().ok().map(|m| m.len()))
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+pub fn clear_media_cache_files() -> Result<u64, String> {
+    let dir = media_cache_dir()?;
+    let freed = media_cache_bytes();
+    if dir.exists() {
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).map_err(|e| format!("Failed recreating cache dir: {e}"))?;
+    }
+    Ok(freed)
 }
 
 fn pin_path() -> Result<PathBuf, String> {
@@ -190,6 +224,11 @@ pub fn wipe_all_local_data() -> Result<(), String> {
     let dir = config_dir()?;
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| format!("Failed wiping local data: {e}"))?;
+    }
+    if let Ok(cache) = media_cache_dir() {
+        if cache.exists() {
+            let _ = fs::remove_dir_all(&cache);
+        }
     }
     Ok(())
 }

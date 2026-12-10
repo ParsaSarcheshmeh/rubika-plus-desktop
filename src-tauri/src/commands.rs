@@ -1,5 +1,7 @@
 use crate::privacy::PrivacySnapshot;
-use crate::rubika_client::{AuthStepResponse, ChatDialog, ChatMessage, RubikaEngine};
+use crate::rubika_client::{
+    AuthStepResponse, ChatDialog, ChatMessage, MediaPayload, RubikaEngine,
+};
 use crate::storage::{self, AppPreferences, StoredSession};
 use std::sync::Arc;
 use tauri::State;
@@ -99,6 +101,61 @@ pub async fn send_chat_message(
     reply_to: Option<String>,
 ) -> Result<ChatMessage, String> {
     state.engine.send_message(&chat_id, &text, reply_to).await
+}
+
+#[tauri::command]
+pub async fn fetch_rubika_media(
+    state: State<'_, AppState>,
+    file_id: String,
+    access_hash: String,
+    dc_id: Option<i32>,
+    file_size: Option<i64>,
+    mime_hint: String,
+) -> Result<MediaPayload, String> {
+    state
+        .engine
+        .fetch_media_payload(&file_id, &access_hash, dc_id, file_size, &mime_hint)
+        .await
+}
+
+#[tauri::command]
+pub async fn save_rubika_file(
+    state: State<'_, AppState>,
+    file_id: String,
+    access_hash: String,
+    dc_id: Option<i32>,
+    file_size: Option<i64>,
+    file_name: String,
+) -> Result<String, String> {
+    state
+        .engine
+        .save_media_to_downloads(&file_id, &access_hash, dc_id, file_size, &file_name)
+        .await
+}
+
+#[tauri::command]
+pub async fn send_rubika_file(
+    state: State<'_, AppState>,
+    chat_id: String,
+    file_name: String,
+    mime_type: String,
+    base64_data: String,
+    caption: String,
+) -> Result<ChatMessage, String> {
+    state
+        .engine
+        .upload_and_send_file(&chat_id, &file_name, &mime_type, &base64_data, &caption)
+        .await
+}
+
+#[tauri::command]
+pub async fn get_media_cache_size() -> Result<u64, String> {
+    Ok(storage::media_cache_bytes())
+}
+
+#[tauri::command]
+pub async fn clear_media_cache() -> Result<u64, String> {
+    storage::clear_media_cache_files()
 }
 
 #[tauri::command]

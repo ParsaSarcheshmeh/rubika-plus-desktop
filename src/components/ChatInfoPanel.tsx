@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  BadgeCheck,
   Bell,
   BellOff,
   FileText,
@@ -11,6 +10,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { PeerAvatar, PeerBadges } from './PeerAvatar';
 import type { ChatDialog, PrivacySnapshot } from '../types';
 
 interface Props {
@@ -53,7 +53,14 @@ export function ChatInfoPanel({
   }, [chat.messages]);
 
   const voiceItems = useMemo(
-    () => chat.messages.filter((m) => m.text.startsWith('🎤 پیام صوتی (')),
+    () =>
+      chat.messages.filter(
+        (m) =>
+          m.is_voice ||
+          m.media?.kind === 'voice' ||
+          m.media?.kind === 'audio' ||
+          m.text.startsWith('🎤 پیام صوتی (')
+      ),
     [chat.messages]
   );
 
@@ -69,12 +76,10 @@ export function ChatInfoPanel({
 
         <div className="tg-info-scroll">
           <div className="tg-info-hero">
-            <div className="tg-info-avatar" style={{ background: chat.avatar_color }}>
-              {chat.avatar_initials}
-            </div>
+            <PeerAvatar dialog={chat} className="tg-info-avatar" iconSize={30} />
             <div className="tg-info-title">
               <span>{chat.title}</span>
-              {chat.verified && <BadgeCheck size={16} color="var(--tg-accent)" />}
+              <PeerBadges dialog={chat} iconSize={16} />
             </div>
             <div className="tg-info-sub">{chat.subtitle}</div>
           </div>
@@ -163,7 +168,7 @@ export function ChatInfoPanel({
                   {voiceItems.map((v) => (
                     <button key={v.id} className="tg-shared-item" onClick={() => onJumpToMessage(v.id)}>
                       <FileText size={15} color="var(--tg-accent)" />
-                      <span className="tg-shared-item-title">{v.text}</span>
+                      <span className="tg-shared-item-title">{v.media?.file_name || v.text}</span>
                       <span className="tg-shared-item-time">{v.time}</span>
                     </button>
                   ))}
@@ -176,7 +181,7 @@ export function ChatInfoPanel({
                 {chat.messages.slice(-5).map((m) => (
                   <button key={m.id} className="tg-shared-item" onClick={() => onJumpToMessage(m.id)}>
                     <FileText size={15} color="var(--tg-accent)" />
-                    <span className="tg-shared-item-title">{m.text}</span>
+                    <span className="tg-shared-item-title">{m.text || m.media?.file_name || 'پیام'}</span>
                     <span className="tg-shared-item-time">{m.time}</span>
                   </button>
                 ))}
