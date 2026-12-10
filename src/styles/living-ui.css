@@ -146,6 +146,34 @@
   padding: 12px 14px;
 }
 
+/* --- Universal Sidebar Head Alignment (Bale / Rubika / Eitaa) --- */
+.tg-sidebar-head {
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tg-sidebar-head .icon-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.tg-search-pill {
+  flex: 1;
+  min-width: 0 !important;
+}
+
+.tg-search-pill input {
+  min-width: 0 !important;
+}
+
+.shield-chip {
+  flex-shrink: 0;
+  white-space: nowrap;
+  height: 32px;
+}
+
 /* --- Glassmorphic Chrome & Visual Craft Pass --- */
 .tg-chat-header {
   background: color-mix(in srgb, var(--bg-panel) 80%, transparent) !important;
