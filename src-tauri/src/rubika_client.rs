@@ -493,7 +493,7 @@ impl RubikaEngine {
             let mut pnames = self.peer_names.lock().await;
             let mut lmids = self.last_msg_ids.lock().await;
 
-            for ch in chats.iter().take(60) {
+            for ch in chats.iter().take(200) {
                 let guid = ch["object_guid"].as_str().unwrap_or("").to_string();
                 if guid.is_empty() {
                     continue;
@@ -681,10 +681,91 @@ impl RubikaEngine {
         }
 
         let mut dialogs = self.dialogs.lock().await;
+        let mut final_messages = list.clone();
         if let Some(chat) = dialogs.iter_mut().find(|d| d.id == object_guid) {
-            chat.messages = list.clone();
+            if !chat.messages.is_empty() {
+                let newer_ids: std::collections::HashSet<String> =
+                    list.iter().map(|m| m.id.clone()).collect();
+                let mut merged: Vec<ChatMessage> = chat
+                    .messages
+                    .iter()
+                    .filter(|m| !newer_ids.contains(&m.id))
+                    .cloned()
+                    .collect();
+                merged.extend(list);
+                final_messages = merged;
+            }
+            chat.messages = final_messages.clone();
         }
-        Ok(std::mem::take(&mut list))
+        Ok(final_messages)
+    }
+
+    pub async fn load_older_messages(&self, object_guid: &str) -> Result<Vec<ChatMessage>, String> {
+        let mode = self.session.lock().await.mode.clone();
+        let existing = {
+            let dialogs = self.dialogs.lock().await;
+            dialogs
+                .iter()
+                .find(|d| d.id == object_guid)
+                .map(|d| d.messages.clone())
+                .unwrap_or_default()
+        };
+        if mode != "user" || existing.is_empty() {
+            return Ok(existing);
+        }
+
+        let oldest_id_str = existing[0].id.clone();
+        let max_id_val: Value = if let Ok(n) = oldest_id_str.parse::<i64>() {
+            json!((n - 1).max(0).to_string())
+        } else {
+            json!(oldest_id_str)
+        };
+
+        let res = self
+            .call_api(
+                "getMessages",
+                json!({
+                    "object_guid": object_guid,
+                    "sort": "FromMax",
+                    "max_id": max_id_val,
+                    "limit": 50
+                }),
+                None,
+            )
+            .await?;
+
+        let msgs_arr = res["data"]["messages"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        if msgs_arr.is_empty() {
+            return Ok(existing);
+        }
+
+        let my_guid = self.session.lock().await.user_guid.clone().unwrap_or_default();
+        let pnames = self.peer_names.lock().await;
+        let mut items: Vec<(i64, ChatMessage)> = msgs_arr
+            .iter()
+            .enumerate()
+            .map(|(idx, m)| parse_rubika_message(m, &pnames, &my_guid, idx))
+            .collect();
+        items.sort_by_key(|(k, _)| *k);
+        let older_batch: Vec<ChatMessage> = items.into_iter().map(|(_, msg)| msg).collect();
+
+        let older_ids: std::collections::HashSet<String> =
+            older_batch.iter().map(|m| m.id.clone()).collect();
+        let mut combined = older_batch;
+        for m in existing {
+            if !older_ids.contains(&m.id) {
+                combined.push(m);
+            }
+        }
+
+        let mut dialogs = self.dialogs.lock().await;
+        if let Some(chat) = dialogs.iter_mut().find(|d| d.id == object_guid) {
+            chat.messages = combined.clone();
+        }
+        Ok(combined)
     }
 
     pub async fn send_message(
@@ -888,13 +969,7 @@ impl RubikaEngine {
             )
             .await?;
 
-        let final_mime = if detected_mime != "application/octet-stream" {
-            detected_mime
-        } else if !mime_hint.is_empty() && mime_hint != "application/octet-stream" {
-            mime_hint.to_string()
-        } else {
-            "application/octet-stream".to_string()
-        };
+        let final_mime = resolve_playable_mime(&detected_mime, mime_hint);
 
         let data_url = format!("data:{final_mime};base64,{}", B64.encode(&bytes));
         Ok(MediaPayload {
@@ -1616,6 +1691,24 @@ pub fn parse_rubika_message(
     )
 }
 
+fn resolve_playable_mime(detected: &str, hint: &str) -> String {
+    let hint_l = hint.trim().to_ascii_lowercase();
+    if detected != "application/octet-stream" {
+        if detected == "video/mp4" && hint_l.starts_with("audio/") {
+            return "audio/mp4".to_string();
+        }
+        if detected == "video/webm" && (hint_l.starts_with("audio/") || hint_l.contains("opus") || hint_l.contains("voice")) {
+            return "audio/webm".to_string();
+        }
+        return detected.to_string();
+    }
+    match hint_l.as_str() {
+        "audio/opus" | "opus" | "voice" | "application/ogg" => "audio/ogg".to_string(),
+        "" => "application/octet-stream".to_string(),
+        _ => hint.trim().to_string(),
+    }
+}
+
 fn detect_mime(bytes: &[u8]) -> String {
     if bytes.starts_with(b"\xFF\xD8\xFF") {
         "image/jpeg".to_string()
@@ -1623,6 +1716,8 @@ fn detect_mime(bytes: &[u8]) -> String {
         "image/png".to_string()
     } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         "image/webp".to_string()
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        "audio/wav".to_string()
     } else if bytes.starts_with(b"GIF8") {
         "image/gif".to_string()
     } else if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
@@ -1631,6 +1726,8 @@ fn detect_mime(bytes: &[u8]) -> String {
         "video/webm".to_string()
     } else if bytes.starts_with(b"OggS") {
         "audio/ogg".to_string()
+    } else if bytes.starts_with(b"fLaC") {
+        "audio/flac".to_string()
     } else if bytes.starts_with(b"ID3") || (bytes.len() >= 2 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
         "audio/mpeg".to_string()
     } else if bytes.starts_with(b"%PDF") {

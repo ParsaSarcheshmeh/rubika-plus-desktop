@@ -40,6 +40,7 @@ pub fn run() {
             commands::enter_preview_mode,
             commands::get_dialogs,
             commands::get_chat_messages,
+            commands::load_more_messages,
             commands::send_chat_message,
             commands::fetch_rubika_media,
             commands::save_rubika_file,

@@ -94,6 +94,14 @@ pub async fn get_chat_messages(
 }
 
 #[tauri::command]
+pub async fn load_more_messages(
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> Result<Vec<ChatMessage>, String> {
+    state.engine.load_older_messages(&chat_id).await
+}
+
+#[tauri::command]
 pub async fn send_chat_message(
     state: State<'_, AppState>,
     chat_id: String,

@@ -2689,3 +2689,29 @@ body,
   font-weight: 700;
   color: var(--text-primary);
 }
+
+.media-audio-player-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tg-load-more-pill {
+  align-self: center;
+  margin: 6px 0 10px;
+  padding: 5px 14px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 35, 0.28);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+
+.tg-load-more-pill:hover {
+  background: var(--tg-accent);
+  border-color: var(--tg-accent);
+}
