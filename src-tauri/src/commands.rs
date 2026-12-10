@@ -1,0 +1,154 @@
+use crate::privacy::PrivacySnapshot;
+use crate::rubika_client::{AuthStepResponse, ChatDialog, ChatMessage, RubikaEngine};
+use crate::storage::{self, StoredSession};
+use std::sync::Arc;
+use tauri::State;
+
+pub struct AppState {
+    pub engine: Arc<RubikaEngine>,
+}
+
+#[tauri::command]
+pub async fn get_session_info(state: State<'_, AppState>) -> Result<StoredSession, String> {
+    Ok(state.engine.session.lock().await.clone())
+}
+
+#[tauri::command]
+pub async fn get_privacy_snapshot(state: State<'_, AppState>) -> Result<PrivacySnapshot, String> {
+    Ok(state.engine.firewall.snapshot())
+}
+
+#[tauri::command]
+pub async fn set_privacy_options(
+    state: State<'_, AppState>,
+    ghost_mode: bool,
+    strip_fingerprints: bool,
+) -> Result<PrivacySnapshot, String> {
+    state.engine.firewall.set_ghost_mode(ghost_mode);
+    state
+        .engine
+        .firewall
+        .set_strip_fingerprints(strip_fingerprints);
+    {
+        let mut s = state.engine.session.lock().await;
+        s.ghost_mode = ghost_mode;
+        s.strip_fingerprints = strip_fingerprints;
+        storage::save_session(&s)?;
+    }
+    Ok(state.engine.firewall.snapshot())
+}
+
+#[tauri::command]
+pub async fn test_telemetry_block(
+    state: State<'_, AppState>,
+    target: String,
+) -> Result<PrivacySnapshot, String> {
+    if target.starts_with("http") || target.starts_with("ws") {
+        let _ = state.engine.firewall.check_url(&target);
+    } else {
+        let _ = state.engine.firewall.check_method(&target);
+    }
+    Ok(state.engine.firewall.snapshot())
+}
+
+#[tauri::command]
+pub async fn send_phone_code(
+    state: State<'_, AppState>,
+    phone: String,
+) -> Result<AuthStepResponse, String> {
+    state.engine.send_code(&phone).await
+}
+
+#[tauri::command]
+pub async fn sign_in_code(
+    state: State<'_, AppState>,
+    phone: String,
+    phone_code_hash: String,
+    code: String,
+    tmp_session: String,
+) -> Result<AuthStepResponse, String> {
+    state
+        .engine
+        .sign_in(&phone, &phone_code_hash, &code, &tmp_session)
+        .await
+}
+
+#[tauri::command]
+pub async fn enter_preview_mode(state: State<'_, AppState>) -> Result<Vec<ChatDialog>, String> {
+    state.engine.enter_preview_mode().await
+}
+
+#[tauri::command]
+pub async fn get_dialogs(state: State<'_, AppState>) -> Result<Vec<ChatDialog>, String> {
+    state.engine.fetch_chats().await
+}
+
+#[tauri::command]
+pub async fn get_chat_messages(
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> Result<Vec<ChatMessage>, String> {
+    state.engine.fetch_messages(&chat_id).await
+}
+
+#[tauri::command]
+pub async fn send_chat_message(
+    state: State<'_, AppState>,
+    chat_id: String,
+    text: String,
+    reply_to: Option<String>,
+) -> Result<ChatMessage, String> {
+    state.engine.send_message(&chat_id, &text, reply_to).await
+}
+
+#[tauri::command]
+pub async fn toggle_reaction(
+    state: State<'_, AppState>,
+    chat_id: String,
+    message_id: String,
+    emoji: String,
+) -> Result<Vec<ChatDialog>, String> {
+    let mut dialogs = state.engine.dialogs.lock().await;
+    if let Some(chat) = dialogs.iter_mut().find(|d| d.id == chat_id) {
+        if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == message_id) {
+            if let Some(r) = msg.reactions.iter_mut().find(|r| r.emoji == emoji) {
+                if r.me {
+                    r.me = false;
+                    r.count = r.count.saturating_sub(1);
+                } else {
+                    r.me = true;
+                    r.count += 1;
+                }
+            } else {
+                msg.reactions.push(crate::rubika_client::ReactionItem {
+                    emoji,
+                    count: 1,
+                    me: true,
+                });
+            }
+            msg.reactions.retain(|r| r.count > 0);
+        }
+    }
+    Ok(dialogs.clone())
+}
+
+#[tauri::command]
+pub async fn save_theme_pref(state: State<'_, AppState>, theme: String) -> Result<(), String> {
+    let mut s = state.engine.session.lock().await;
+    s.theme = theme;
+    storage::save_session(&s)
+}
+
+#[tauri::command]
+pub async fn wipe_local_data(state: State<'_, AppState>) -> Result<(), String> {
+    storage::wipe_all_local_data()?;
+    let mut s = state.engine.session.lock().await;
+    *s = StoredSession {
+        ghost_mode: true,
+        strip_fingerprints: true,
+        theme: s.theme.clone(),
+        ..Default::default()
+    };
+    state.engine.dialogs.lock().await.clear();
+    Ok(())
+}
