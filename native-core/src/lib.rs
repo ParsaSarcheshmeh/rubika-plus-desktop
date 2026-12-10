@@ -215,20 +215,42 @@ impl NativeCore {
         Some(dir.join("native_state.json"))
     }
 
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, CoreSnapshot> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn load_from_disk(data_dir: Option<&PathBuf>) -> Option<CoreSnapshot> {
         let path = Self::storage_file(data_dir)?;
-        let raw = fs::read_to_string(path).ok()?;
-        serde_json::from_str(&raw).ok()
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(snap) = serde_json::from_str::<CoreSnapshot>(&raw) {
+                return Some(snap);
+            }
+        }
+        // Fallback to backup file if primary was corrupted mid-write
+        let bak = path.with_extension("json.bak");
+        if let Ok(raw) = fs::read_to_string(&bak) {
+            if let Ok(snap) = serde_json::from_str::<CoreSnapshot>(&raw) {
+                return Some(snap);
+            }
+        }
+        None
     }
 
     fn persist(&self, snap: &CoreSnapshot) {
         if let Some(path) = Self::storage_file(self.data_dir.as_ref()) {
             if let Ok(json) = serde_json::to_string_pretty(snap) {
-                let _ = fs::write(&path, json);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+                let tmp = path.with_extension("json.tmp");
+                let bak = path.with_extension("json.bak");
+                if fs::write(&tmp, &json).is_ok() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+                    }
+                    if path.exists() {
+                        let _ = fs::copy(&path, &bak);
+                    }
+                    let _ = fs::rename(&tmp, &path);
                 }
             }
         }
@@ -501,7 +523,7 @@ impl NativeCore {
     }
 
     pub fn snapshot(&self) -> CoreSnapshot {
-        self.state.lock().unwrap().clone()
+        self.lock_state().clone()
     }
 
     pub fn send_message(&self, chat_id: &str, text: &str, reply_to: Option<String>) -> Result<Message, String> {
@@ -523,7 +545,7 @@ impl NativeCore {
             edited_previous: None,
             views: None,
         };
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
             d.last_message = msg.text.clone();
             d.last_time = now;
@@ -538,7 +560,7 @@ impl NativeCore {
     }
 
     pub fn toggle_reaction(&self, chat_id: &str, message_id: &str, emoji: &str) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
             if let Some(m) = d.messages.iter_mut().find(|m| m.id == message_id) {
                 if let Some(r) = m.reactions.iter_mut().find(|r| r.emoji == emoji) {
@@ -564,7 +586,7 @@ impl NativeCore {
     }
 
     pub fn toggle_bookmark(&self, chat_id: &str, message_id: &str) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
             if let Some(m) = d.messages.iter_mut().find(|m| m.id == message_id) {
                 m.bookmarked = !m.bookmarked;
@@ -575,7 +597,7 @@ impl NativeCore {
     }
 
     pub fn mark_chat_read(&self, chat_id: &str) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
             d.unread = 0;
         }
@@ -583,28 +605,28 @@ impl NativeCore {
     }
 
     pub fn update_privacy<F: FnOnce(&mut PrivacyState)>(&self, f: F) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         f(&mut guard.privacy);
         self.persist(&guard);
         guard.clone()
     }
 
     pub fn update_prefs<F: FnOnce(&mut UserPrefs)>(&self, f: F) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         f(&mut guard.prefs);
         self.persist(&guard);
         guard.clone()
     }
 
     pub fn rotate_device_hash(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         guard.device_hash = generate_anon_hash();
         self.persist(&guard);
         guard.clone()
     }
 
     pub fn start_meet(&self, chat_id: &str, video: bool) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         let title = guard
             .dialogs
             .iter()
@@ -631,7 +653,7 @@ impl NativeCore {
     }
 
     pub fn toggle_meet_mute(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         if let Some(ref mut m) = guard.active_meet {
             m.muted = !m.muted;
         }
@@ -639,7 +661,7 @@ impl NativeCore {
     }
 
     pub fn toggle_meet_video(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         if let Some(ref mut m) = guard.active_meet {
             m.video = !m.video;
         }
@@ -648,11 +670,11 @@ impl NativeCore {
 
     pub fn auth_request_otp(&self, phone_raw: &str) -> CoreSnapshot {
         let (brand, dev_hash) = {
-            let g = self.state.lock().unwrap();
+            let g = self.lock_state();
             (g.brand, g.device_hash.clone())
         };
         let res = auth::request_otp_live(brand, phone_raw, &dev_hash);
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         match res {
             Ok((normalized, tx_hash, msg)) => {
                 guard.phone = format!("+{normalized}");
@@ -673,7 +695,7 @@ impl NativeCore {
 
     pub fn auth_verify_otp(&self, code: &str) -> CoreSnapshot {
         let (brand, tx_hash, phone) = {
-            let g = self.state.lock().unwrap();
+            let g = self.lock_state();
             (
                 g.brand,
                 g.auth.transaction_hash.clone().unwrap_or_default(),
@@ -681,7 +703,7 @@ impl NativeCore {
             )
         };
         let res = auth::verify_otp_live(brand, &tx_hash, code, &phone);
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         match res {
             Ok(auth::VerifyOutcome::Authenticated {
                 user_id,
@@ -716,7 +738,7 @@ impl NativeCore {
 
     pub fn auth_verify_password(&self, password: &str) -> CoreSnapshot {
         let (brand, tx_hash, phone) = {
-            let g = self.state.lock().unwrap();
+            let g = self.lock_state();
             (
                 g.brand,
                 g.auth.transaction_hash.clone().unwrap_or_default(),
@@ -724,7 +746,7 @@ impl NativeCore {
             )
         };
         let res = auth::verify_password_live(brand, &tx_hash, password, &phone);
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         match res {
             Ok(auth::VerifyOutcome::Authenticated {
                 user_id,
@@ -754,7 +776,7 @@ impl NativeCore {
     }
 
     pub fn auth_reset_step(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         guard.auth.step = "phone".to_string();
         guard.auth.transaction_hash = None;
         guard.auth.error_message = None;
@@ -764,7 +786,7 @@ impl NativeCore {
     }
 
     pub fn auth_enter_demo(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         guard.signed_in = true;
         guard.auth.authenticated = true;
         guard.auth.mode = "demo".to_string();
@@ -776,7 +798,7 @@ impl NativeCore {
     }
 
     pub fn auth_logout(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         guard.signed_in = false;
         guard.auth = AuthState::default();
         guard.active_meet = None;
@@ -785,7 +807,7 @@ impl NativeCore {
     }
 
     pub fn end_meet(&self) -> CoreSnapshot {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         guard.active_meet = None;
         guard.clone()
     }
@@ -795,7 +817,7 @@ impl NativeCore {
             let _ = fs::remove_file(path);
         }
         let fresh = Self::default_snapshot(Brand::current());
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state();
         *guard = fresh.clone();
         fresh
     }
@@ -888,6 +910,13 @@ mod android_jni {
         env.get_string(&s).map(|js| js.into()).unwrap_or_default()
     }
 
+    fn jni_safe<F: FnOnce() -> CoreSnapshot>(env: &JNIEnv, f: F) -> jstring {
+        let snap = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+            .unwrap_or_else(|_| NativeCore::default_snapshot(Brand::current()));
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(env, &json)
+    }
+
     #[no_mangle]
     pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeInit(
         mut env: JNIEnv,
@@ -895,10 +924,10 @@ mod android_jni {
         data_dir: JString,
     ) -> jstring {
         let dir_str = from_jstring(&mut env, data_dir);
-        let dir = if dir_str.is_empty() { None } else { Some(PathBuf::from(dir_str)) };
-        let core = NativeCore::init_with_dir(dir);
-        let json = serde_json::to_string(&core.snapshot()).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || {
+            let dir = if dir_str.is_empty() { None } else { Some(PathBuf::from(dir_str)) };
+            NativeCore::init_with_dir(dir).snapshot()
+        })
     }
 
     #[no_mangle]
@@ -906,8 +935,7 @@ mod android_jni {
         env: JNIEnv,
         _cls: JClass,
     ) -> jstring {
-        let json = serde_json::to_string(&NativeCore::global().snapshot()).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().snapshot())
     }
 
     #[no_mangle]
@@ -921,10 +949,11 @@ mod android_jni {
         let cid = from_jstring(&mut env, chat_id);
         let txt = from_jstring(&mut env, text);
         let rep = from_jstring(&mut env, reply_to);
-        let rep_opt = if rep.is_empty() { None } else { Some(rep) };
-        let _ = NativeCore::global().send_message(&cid, &txt, rep_opt);
-        let json = serde_json::to_string(&NativeCore::global().snapshot()).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || {
+            let rep_opt = if rep.is_empty() { None } else { Some(rep) };
+            let _ = NativeCore::global().send_message(&cid, &txt, rep_opt);
+            NativeCore::global().snapshot()
+        })
     }
 
     #[no_mangle]
@@ -938,9 +967,7 @@ mod android_jni {
         let cid = from_jstring(&mut env, chat_id);
         let mid = from_jstring(&mut env, msg_id);
         let em = from_jstring(&mut env, emoji);
-        let snap = NativeCore::global().toggle_reaction(&cid, &mid, &em);
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().toggle_reaction(&cid, &mid, &em))
     }
 
     #[no_mangle]
@@ -952,9 +979,7 @@ mod android_jni {
     ) -> jstring {
         let cid = from_jstring(&mut env, chat_id);
         let mid = from_jstring(&mut env, msg_id);
-        let snap = NativeCore::global().toggle_bookmark(&cid, &mid);
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().toggle_bookmark(&cid, &mid))
     }
 
     #[no_mangle]
@@ -966,17 +991,17 @@ mod android_jni {
     ) -> jstring {
         let k = from_jstring(&mut env, key);
         let val = enabled != 0;
-        let snap = NativeCore::global().update_privacy(|p| match k.as_str() {
-            "ghost" => p.ghost_mode = val,
-            "exif" => p.strip_exif = val,
-            "antidelete" => p.anti_delete = val,
-            "streamer" => p.streamer_mode = val,
-            "screen_shield" => p.screen_shield = val,
-            "fingerprints" => p.strip_fingerprints = val,
-            _ => {}
-        });
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || {
+            NativeCore::global().update_privacy(|p| match k.as_str() {
+                "ghost" => p.ghost_mode = val,
+                "exif" => p.strip_exif = val,
+                "antidelete" => p.anti_delete = val,
+                "streamer" => p.streamer_mode = val,
+                "screen_shield" => p.screen_shield = val,
+                "fingerprints" => p.strip_fingerprints = val,
+                _ => {}
+            })
+        })
     }
 
     #[no_mangle]
@@ -988,15 +1013,15 @@ mod android_jni {
     ) -> jstring {
         let k = from_jstring(&mut env, key);
         let v = from_jstring(&mut env, value);
-        let snap = NativeCore::global().update_prefs(|p| match k.as_str() {
-            "skin" => p.theme_skin = v.clone(),
-            "icon" => p.app_icon = v.clone(),
-            "wallpaper" => p.wallpaper = v.clone(),
-            "fast_motion" => p.fast_motion = v == "true",
-            _ => {}
-        });
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || {
+            NativeCore::global().update_prefs(|p| match k.as_str() {
+                "skin" => p.theme_skin = v.clone(),
+                "icon" => p.app_icon = v.clone(),
+                "wallpaper" => p.wallpaper = v.clone(),
+                "fast_motion" => p.fast_motion = v == "true",
+                _ => {}
+            })
+        })
     }
 
     #[no_mangle]
@@ -1007,9 +1032,7 @@ mod android_jni {
         video: jboolean,
     ) -> jstring {
         let cid = from_jstring(&mut env, chat_id);
-        let snap = NativeCore::global().start_meet(&cid, video != 0);
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().start_meet(&cid, video != 0))
     }
 
     #[no_mangle]
@@ -1019,7 +1042,7 @@ mod android_jni {
         action: JString,
     ) -> jstring {
         let act = from_jstring(&mut env, action);
-        let snap = match act.as_str() {
+        jni_safe(&env, || match act.as_str() {
             "mute" => NativeCore::global().toggle_meet_mute(),
             "video" => NativeCore::global().toggle_meet_video(),
             "end" => NativeCore::global().end_meet(),
@@ -1029,9 +1052,7 @@ mod android_jni {
             "auth_demo" => NativeCore::global().auth_enter_demo(),
             "auth_logout" => NativeCore::global().auth_logout(),
             _ => NativeCore::global().snapshot(),
-        };
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        })
     }
 
     #[no_mangle]
@@ -1041,9 +1062,7 @@ mod android_jni {
         phone: JString,
     ) -> jstring {
         let ph = from_jstring(&mut env, phone);
-        let snap = NativeCore::global().auth_request_otp(&ph);
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().auth_request_otp(&ph))
     }
 
     #[no_mangle]
@@ -1053,9 +1072,7 @@ mod android_jni {
         code: JString,
     ) -> jstring {
         let c = from_jstring(&mut env, code);
-        let snap = NativeCore::global().auth_verify_otp(&c);
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().auth_verify_otp(&c))
     }
 
     #[no_mangle]
@@ -1065,9 +1082,7 @@ mod android_jni {
         password: JString,
     ) -> jstring {
         let pw = from_jstring(&mut env, password);
-        let snap = NativeCore::global().auth_verify_password(&pw);
-        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
-        to_jstring(&env, &json)
+        jni_safe(&env, || NativeCore::global().auth_verify_password(&pw))
     }
 }
 
@@ -1077,13 +1092,16 @@ mod tests {
 
     #[test]
     fn core_send_and_meet_lifecycle_works() {
-        let core = NativeCore::new(None);
+        let tmp = std::env::temp_dir().join(format!("plus_test_{}", generate_anon_hash()));
+        let core = NativeCore::new(Some(tmp.clone()));
+        assert!(!core.snapshot().signed_in);
         let msg = core.send_message("chat-1", "تست هسته بومی", None).unwrap();
         assert!(msg.outgoing);
         let snap = core.start_meet("chat-1", true);
         assert!(snap.active_meet.is_some());
         let snap2 = core.end_meet();
         assert!(snap2.active_meet.is_none());
+        let _ = fs::remove_dir_all(tmp);
     }
 
     #[test]
@@ -1092,5 +1110,44 @@ mod tests {
         assert_eq!(res.stripped_params, 2);
         assert_eq!(res.risk, "high");
         assert!(!res.clean_url.contains("utm_source"));
+    }
+
+    #[test]
+    fn phone_normalization_handles_persian_arabic_and_formats() {
+        assert_eq!(auth::normalize_ir_phone("۰۹۱۲۳۴۵۶۷۸۹").unwrap(), "989123456789");
+        assert_eq!(auth::normalize_ir_phone("+98 912-345-6789").unwrap(), "989123456789");
+        assert_eq!(auth::normalize_ir_phone("00989123456789").unwrap(), "989123456789");
+        assert_eq!(auth::normalize_ir_phone("9123456789").unwrap(), "989123456789");
+        assert!(auth::normalize_ir_phone("123").is_err());
+    }
+
+    #[test]
+    fn atomic_persistence_recovers_from_corrupt_primary_file() {
+        let tmp = std::env::temp_dir().join(format!("plus_bak_{}", generate_anon_hash()));
+        let core = NativeCore::new(Some(tmp.clone()));
+        core.auth_enter_demo();
+        core.update_prefs(|p| p.theme_skin = "noir_oled".into());
+
+        // Corrupt the primary state file; backup should recover cleanly!
+        let state_path = tmp.join(Brand::current().slug()).join("native_state.json");
+        fs::write(&state_path, "{corrupt json").unwrap();
+
+        let recovered = NativeCore::new(Some(tmp.clone()));
+        assert!(recovered.snapshot().signed_in);
+        let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn auth_demo_and_logout_transitions_cleanly() {
+        let tmp = std::env::temp_dir().join(format!("plus_auth_{}", generate_anon_hash()));
+        let core = NativeCore::new(Some(tmp.clone()));
+        assert!(!core.snapshot().signed_in);
+        let s1 = core.auth_enter_demo();
+        assert!(s1.signed_in);
+        assert_eq!(s1.auth.mode, "demo");
+        let s2 = core.auth_logout();
+        assert!(!s2.signed_in);
+        assert_eq!(s2.auth.step, "phone");
+        let _ = fs::remove_dir_all(tmp);
     }
 }

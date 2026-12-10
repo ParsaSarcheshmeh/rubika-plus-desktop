@@ -266,22 +266,47 @@ fn decode_string_value(bytes: &[u8]) -> String {
 
 fn bale_grpc_unary(service: &str, method: &str, payload: Vec<u8>) -> Result<Vec<u8>, String> {
     let client = Client::builder()
+        .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(18))
         .build()
         .map_err(|e| format!("خطا در ساخت کلاینت شبکه: {e}"))?;
 
     let url = format!("{BALE_GRPC_BASE}/{service}/{method}");
     let framed = frame_grpc_web(&payload);
-    let resp = client
-        .post(&url)
-        .header("Content-Type", "application/grpc-web+proto")
-        .header("Accept", "application/grpc-web+proto")
-        .header("X-Grpc-Web", "1")
-        .header("Origin", "https://web.bale.ai")
-        .header("Referer", "https://web.bale.ai/")
-        .body(framed)
-        .send()
-        .map_err(|e| format!("خطای اتصال به سرور بله: {e}"))?;
+
+    let mut last_err = String::new();
+    let mut resp_opt = None;
+    for attempt in 0..2 {
+        match client
+            .post(&url)
+            .header("Content-Type", "application/grpc-web+proto")
+            .header("Accept", "application/grpc-web+proto")
+            .header("X-Grpc-Web", "1")
+            .header("Origin", "https://web.bale.ai")
+            .header("Referer", "https://web.bale.ai/")
+            .body(framed.clone())
+            .send()
+        {
+            Ok(r) => {
+                resp_opt = Some(r);
+                break;
+            }
+            Err(e) => {
+                last_err = if e.is_timeout() {
+                    "پاسخ سرور بله با تاخیر مواجه شد؛ اتصال اینترنت را بررسی کنید.".to_string()
+                } else if e.is_connect() {
+                    "امکان برقراری ارتباط با سرور بله وجود ندارد؛ اتصال اینترنت یا DNS را بررسی کنید.".to_string()
+                } else {
+                    format!("خطای اتصال به سرور بله: {e}")
+                };
+                if attempt == 0 {
+                    std::thread::sleep(Duration::from_millis(350));
+                }
+            }
+        }
+    }
+
+    let resp = resp_opt.ok_or(last_err)?;
 
     let status = resp.status();
     let grpc_status = resp

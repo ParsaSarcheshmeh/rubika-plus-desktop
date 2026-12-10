@@ -21,6 +21,7 @@ pub fn main() -> iced::Result {
         .theme(App::theme)
         .window(iced::window::Settings {
             size: Size::new(1240.0, 800.0),
+            min_size: Some(Size::new(760.0, 520.0)),
             icon: win_icon,
             ..Default::default()
         })
@@ -36,6 +37,7 @@ enum PanelMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 enum Folder {
     All,
     Unread,
@@ -76,6 +78,7 @@ enum Msg {
     AuthSubmitPhone,
     AuthSubmitOtp,
     AuthSubmitPassword,
+    AuthCompleted(CoreSnapshot),
     AuthReset,
     AuthEnterDemo,
     AuthLogout,
@@ -278,6 +281,7 @@ struct App {
     auth_phone: String,
     auth_otp: String,
     auth_password: String,
+    auth_loading: bool,
 }
 
 impl App {
@@ -300,6 +304,7 @@ impl App {
                 auth_phone,
                 auth_otp: String::new(),
                 auth_password: String::new(),
+                auth_loading: false,
             },
             iced::Task::none(),
         )
@@ -312,7 +317,7 @@ impl App {
         }
     }
 
-    fn update(&mut self, msg: Msg) {
+    fn update(&mut self, msg: Msg) -> iced::Task<Msg> {
         let core = NativeCore::global();
         match msg {
             Msg::SelectChat(id) => {
@@ -394,28 +399,81 @@ impl App {
             Msg::AuthOtpChanged(v) => self.auth_otp = v,
             Msg::AuthPasswordChanged(v) => self.auth_password = v,
             Msg::AuthSubmitPhone => {
-                self.snap = core.auth_request_otp(&self.auth_phone);
+                if self.auth_loading {
+                    return iced::Task::none();
+                }
+                self.auth_loading = true;
+                let phone = self.auth_phone.clone();
+                return iced::Task::perform(
+                    async move {
+                        let (tx, rx) = iced::futures::channel::oneshot::channel();
+                        std::thread::spawn(move || {
+                            let snap = NativeCore::global().auth_request_otp(&phone);
+                            let _ = tx.send(snap);
+                        });
+                        rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                    },
+                    Msg::AuthCompleted,
+                );
             }
             Msg::AuthSubmitOtp => {
-                self.snap = core.auth_verify_otp(&self.auth_otp);
+                if self.auth_loading {
+                    return iced::Task::none();
+                }
+                self.auth_loading = true;
+                let code = self.auth_otp.clone();
+                return iced::Task::perform(
+                    async move {
+                        let (tx, rx) = iced::futures::channel::oneshot::channel();
+                        std::thread::spawn(move || {
+                            let snap = NativeCore::global().auth_verify_otp(&code);
+                            let _ = tx.send(snap);
+                        });
+                        rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                    },
+                    Msg::AuthCompleted,
+                );
             }
             Msg::AuthSubmitPassword => {
-                self.snap = core.auth_verify_password(&self.auth_password);
+                if self.auth_loading {
+                    return iced::Task::none();
+                }
+                self.auth_loading = true;
+                let pw = self.auth_password.clone();
+                return iced::Task::perform(
+                    async move {
+                        let (tx, rx) = iced::futures::channel::oneshot::channel();
+                        std::thread::spawn(move || {
+                            let snap = NativeCore::global().auth_verify_password(&pw);
+                            let _ = tx.send(snap);
+                        });
+                        rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                    },
+                    Msg::AuthCompleted,
+                );
+            }
+            Msg::AuthCompleted(snap) => {
+                self.auth_loading = false;
+                self.snap = snap;
             }
             Msg::AuthReset => {
+                self.auth_loading = false;
                 self.auth_otp.clear();
                 self.auth_password.clear();
                 self.snap = core.auth_reset_step();
             }
             Msg::AuthEnterDemo => {
+                self.auth_loading = false;
                 self.snap = core.auth_enter_demo();
             }
             Msg::AuthLogout => {
+                self.auth_loading = false;
                 self.auth_otp.clear();
                 self.auth_password.clear();
                 self.snap = core.auth_logout();
             }
         }
+        iced::Task::none()
     }
 
     fn view(&self) -> Element<'_, Msg> {
@@ -1202,6 +1260,14 @@ impl App {
                     .size(13)
                     .color(pal.text_sub),
             );
+
+        if self.auth_loading {
+            card = card.push(
+                text("در حال ارتباط امن با سرور...")
+                    .size(12)
+                    .color(pal.accent),
+            );
+        }
 
         if let Some(ref err) = auth.error_message {
             card = card.push(
