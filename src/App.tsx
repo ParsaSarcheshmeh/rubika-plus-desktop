@@ -21,8 +21,10 @@ import {
   Paperclip,
   Pause,
   Pencil,
+  Phone,
   Pin,
   Play,
+  Radio,
   RefreshCw,
   Reply,
   Search,
@@ -43,10 +45,12 @@ import { MediaBubble } from './components/MediaBubble';
 import { NavDrawer } from './components/NavDrawer';
 import { PeerAvatar, PeerBadges } from './components/PeerAvatar';
 import { PrivacyDrawer } from './components/PrivacyDrawer';
+import { RubikaCallsModal } from './components/RubikaCallsModal';
+import { RubikaVoiceChatOverlay } from './components/RubikaVoiceChatOverlay';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleBar } from './components/TitleBar';
 import { computeWallpaperStyle } from './utils/proceduralWallpaper';
-import type { ChatDialog, ChatMessage, PrivacySnapshot, StoredSession } from './types';
+import type { ChatDialog, ChatMessage, PrivacySnapshot, RubikaVoiceChatSession, StoredSession } from './types';
 
 const FOLDERS = [
   { id: 'all', label: 'همه' },
@@ -174,6 +178,8 @@ export function App() {
   const [locked, setLocked] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
+  const [showCallsModal, setShowCallsModal] = useState(false);
+  const [activeVc, setActiveVc] = useState<RubikaVoiceChatSession | null>(null);
   const [toast, setToast] = useState('');
 
   const scrollBoxRef = useRef<HTMLDivElement>(null);
@@ -837,7 +843,21 @@ export function App() {
     }
   };
 
+  const handleStartVoiceChat = async (chatId: string) => {
+    try {
+      const vc = await invoke<RubikaVoiceChatSession>('start_rubika_voice_chat', { chatId });
+      setActiveVc(vc);
+    } catch (err) {
+      showToast(String(err));
+      setShowCallsModal(true);
+    }
+  };
+
   const handleOpenExternalLink = (url: string) => {
+    if (/^https?:\/\/(web\.)?rubika\.ir(\/|$)/i.test(url.trim())) {
+      void invoke('open_rubika_web_window', { url: url.trim() }).catch((err) => showToast(String(err)));
+      return;
+    }
     if (session?.prefs?.guard_links ?? true) setPendingUrl(url);
     else window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -1087,6 +1107,20 @@ export function App() {
               </div>
 
               <div className="tg-header-actions">
+                <button
+                  className="icon-btn"
+                  onClick={() => void handleStartVoiceChat(activeChat.id)}
+                  title="شروع / پیوستن به ویس‌چت زنده"
+                >
+                  <Radio size={17} />
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => setShowCallsModal(true)}
+                  title="تماس‌ها و پخش زنده روبیکا"
+                >
+                  <Phone size={17} />
+                </button>
                 <button className={`icon-btn ${chatSearchOpen ? 'is-on' : ''}`} onClick={() => setChatSearchOpen((v) => !v)} title="جستجو (Ctrl+F)">
                   <Search size={18} />
                 </button>
@@ -1578,6 +1612,7 @@ export function App() {
         onToggleTheme={() => void toggleTheme()}
         onSelectSection={setSection}
         onOpenSaved={openSavedMessages}
+        onOpenCalls={() => setShowCallsModal(true)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenPrivacy={() => setShowPrivacy(true)}
         onServiceToast={showToast}
@@ -1665,6 +1700,25 @@ export function App() {
 
       {pendingUrl && (
         <LinkGuardModal rawUrl={pendingUrl} onClose={() => setPendingUrl(null)} onToast={showToast} />
+      )}
+
+      {showCallsModal && (
+        <RubikaCallsModal
+          activeChat={activeChat}
+          dialogs={dialogs}
+          onClose={() => setShowCallsModal(false)}
+          onStartVoiceChat={(cid) => void handleStartVoiceChat(cid)}
+          onOpenChat={(cid) => void selectChat(cid)}
+          onToast={showToast}
+        />
+      )}
+
+      {activeVc && (
+        <RubikaVoiceChatOverlay
+          vcSession={activeVc}
+          onEnded={() => setActiveVc(null)}
+          onToast={showToast}
+        />
       )}
 
       {locked && (

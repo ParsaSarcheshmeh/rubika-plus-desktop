@@ -5,6 +5,8 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  Phone,
+  Radio,
   Settings,
   ShieldCheck,
   Sun,
@@ -23,6 +25,7 @@ interface Props {
   onToggleTheme: () => void;
   onSelectSection: (s: 'messenger' | 'rubino' | 'vitrin') => void;
   onOpenSaved: () => void;
+  onOpenCalls: () => void;
   onOpenSettings: () => void;
   onOpenPrivacy: () => void;
   onServiceToast: (msg: string) => void;
@@ -39,6 +42,7 @@ export function NavDrawer({
   onToggleTheme,
   onSelectSection,
   onOpenSaved,
+  onOpenCalls,
   onOpenSettings,
   onOpenPrivacy,
   onServiceToast,
@@ -95,6 +99,18 @@ export function NavDrawer({
           >
             <MessageSquare size={19} />
             <span>پیام‌رسان روبیکا</span>
+          </button>
+
+          <button
+            className="tg-nav-item"
+            onClick={() => {
+              onClose();
+              onOpenCalls();
+            }}
+          >
+            <Phone size={19} />
+            <span>تماس‌ها، ویس‌چت و پخش زنده</span>
+            <Radio size={14} style={{ marginRight: 'auto', opacity: 0.7 }} />
           </button>
 
           <button

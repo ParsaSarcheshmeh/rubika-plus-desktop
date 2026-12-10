@@ -59,6 +59,13 @@ pub fn run() {
             commands::save_preferences,
             commands::save_theme_pref,
             commands::wipe_local_data,
+            commands::start_rubika_voice_chat,
+            commands::join_rubika_voice_chat,
+            commands::set_rubika_voice_chat_state,
+            commands::leave_rubika_voice_chat,
+            commands::get_rubika_call_logs,
+            commands::get_rubika_live_stream,
+            commands::open_rubika_web_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Rubika Client");

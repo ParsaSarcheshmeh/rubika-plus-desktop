@@ -1,10 +1,11 @@
 use crate::privacy::PrivacySnapshot;
 use crate::rubika_client::{
-    AuthStepResponse, ChatDialog, ChatMessage, MediaPayload, RubikaEngine,
+    AuthStepResponse, ChatDialog, ChatMessage, MediaPayload, RubikaCallLogSummary, RubikaEngine,
+    RubikaVoiceChatJoinResult, RubikaVoiceChatSession,
 };
 use crate::storage::{self, AppPreferences, StoredSession};
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 pub struct AppState {
     pub engine: Arc<RubikaEngine>,
@@ -369,5 +370,92 @@ pub async fn wipe_local_data(state: State<'_, AppState>) -> Result<(), String> {
         ..Default::default()
     };
     state.engine.dialogs.lock().await.clear();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn start_rubika_voice_chat(
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> Result<RubikaVoiceChatSession, String> {
+    state.engine.start_or_get_group_voice_chat(&chat_id).await
+}
+
+#[tauri::command]
+pub async fn join_rubika_voice_chat(
+    state: State<'_, AppState>,
+    chat_id: String,
+    voice_chat_id: String,
+    sdp_offer: String,
+) -> Result<RubikaVoiceChatJoinResult, String> {
+    state
+        .engine
+        .join_group_voice_chat(&chat_id, &voice_chat_id, &sdp_offer)
+        .await
+}
+
+#[tauri::command]
+pub async fn set_rubika_voice_chat_state(
+    state: State<'_, AppState>,
+    chat_id: String,
+    voice_chat_id: String,
+    action: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .set_group_voice_chat_state(&chat_id, &voice_chat_id, &action)
+        .await
+}
+
+#[tauri::command]
+pub async fn leave_rubika_voice_chat(
+    state: State<'_, AppState>,
+    chat_id: String,
+    voice_chat_id: String,
+    discard: bool,
+) -> Result<(), String> {
+    state
+        .engine
+        .leave_group_voice_chat(&chat_id, &voice_chat_id, discard)
+        .await
+}
+
+#[tauri::command]
+pub async fn get_rubika_call_logs(
+    state: State<'_, AppState>,
+) -> Result<Vec<RubikaCallLogSummary>, String> {
+    Ok(state.engine.get_call_logs().await)
+}
+
+#[tauri::command]
+pub async fn get_rubika_live_stream(
+    state: State<'_, AppState>,
+    live_id: String,
+    access_token: String,
+) -> Result<serde_json::Value, String> {
+    state.engine.get_live_stream_info(&live_id, &access_token).await
+}
+
+#[tauri::command]
+pub async fn open_rubika_web_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<(), String> {
+    let raw = if url.trim().is_empty() {
+        "https://web.rubika.ir".to_string()
+    } else {
+        url.trim().to_string()
+    };
+    let checked = state.engine.firewall.check_url(&raw)?;
+    if let Some(existing) = app.get_webview_window("rubika-live") {
+        let _ = existing.destroy();
+    }
+    tauri::WebviewWindowBuilder::new(&app, "rubika-live", tauri::WebviewUrl::External(checked))
+        .title("پخش زنده و تماس روبیکا — Rubika Live")
+        .inner_size(1040.0, 720.0)
+        .center()
+        .build()
+        .map_err(|e| format!("خطا در باز کردن پنجره روبیکا: {e}"))?;
     Ok(())
 }

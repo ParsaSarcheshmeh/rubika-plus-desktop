@@ -121,3 +121,27 @@ export interface StoredSession {
   theme: string;
   prefs: AppPreferences;
 }
+
+export interface RubikaVoiceChatSession {
+  voice_chat_id: string;
+  chat_guid: string;
+  title: string;
+  participants_count: number;
+  self_guid: string;
+  is_existing: boolean;
+}
+
+export interface RubikaVoiceChatJoinResult {
+  voice_chat_id: string;
+  sdp_answer_data: string;
+  participants_count: number;
+}
+
+export interface RubikaCallLogSummary {
+  id: string;
+  chat_id: string;
+  title: string;
+  summary: string;
+  time: string;
+  missed: boolean;
+}

@@ -1356,6 +1356,199 @@ impl RubikaEngine {
         *self.dialogs.lock().await = sample.clone();
         Ok(sample)
     }
+
+    pub async fn start_or_get_group_voice_chat(
+        &self,
+        chat_guid: &str,
+    ) -> Result<RubikaVoiceChatSession, String> {
+        let mode = self.session.lock().await.mode.clone();
+        if mode != "user" {
+            return Err("ویس‌چت زنده در روبیکا نیازمند ورود با شماره موبایل است".to_string());
+        }
+        let res = self
+            .call_api(
+                "createGroupVoiceChat",
+                json!({ "chat_guid": chat_guid }),
+                None,
+            )
+            .await?;
+        let data = &res["data"];
+        let vc = if !data["group_voice_chat_update"]["group_voice_chat"].is_null() {
+            &data["group_voice_chat_update"]["group_voice_chat"]
+        } else if !data["exist_group_voice_chat"].is_null() {
+            &data["exist_group_voice_chat"]
+        } else {
+            &data["group_voice_chat"]
+        };
+        let voice_chat_id = val_as_id(&vc["voice_chat_id"])
+            .ok_or_else(|| "شناسه ویس‌چت از سرور روبیکا دریافت نشد".to_string())?;
+        let title = vc["title"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| None)
+            .unwrap_or_else(|| "گفتگوی صوتی زنده".to_string());
+        let participants_count = val_as_i64(&vc["participants_count"]).unwrap_or(1);
+        let self_guid = self.session.lock().await.user_guid.clone().unwrap_or_default();
+
+        Ok(RubikaVoiceChatSession {
+            voice_chat_id,
+            chat_guid: chat_guid.to_string(),
+            title,
+            participants_count,
+            self_guid,
+            is_existing: !data["exist_group_voice_chat"].is_null(),
+        })
+    }
+
+    pub async fn join_group_voice_chat(
+        &self,
+        chat_guid: &str,
+        voice_chat_id: &str,
+        sdp_offer_data: &str,
+    ) -> Result<RubikaVoiceChatJoinResult, String> {
+        let self_guid = self.session.lock().await.user_guid.clone().unwrap_or_default();
+        let res = self
+            .call_api(
+                "joinGroupVoiceChat",
+                json!({
+                    "chat_guid": chat_guid,
+                    "voice_chat_id": voice_chat_id,
+                    "sdp_offer_data": sdp_offer_data,
+                    "self_object_guid": self_guid
+                }),
+                None,
+            )
+            .await?;
+        let data = &res["data"];
+        let sdp_answer_data = data["sdp_answer_data"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        if sdp_answer_data.is_empty() {
+            return Err("پاسخ SDP برای اتصال صوتی از روبیکا دریافت نشد".to_string());
+        }
+        let participants_count = val_as_i64(
+            &data["group_voice_chat_update"]["group_voice_chat"]["participants_count"],
+        )
+        .unwrap_or(1);
+        Ok(RubikaVoiceChatJoinResult {
+            voice_chat_id: voice_chat_id.to_string(),
+            sdp_answer_data,
+            participants_count,
+        })
+    }
+
+    pub async fn set_group_voice_chat_state(
+        &self,
+        chat_guid: &str,
+        voice_chat_id: &str,
+        action: &str,
+    ) -> Result<(), String> {
+        let self_guid = self.session.lock().await.user_guid.clone().unwrap_or_default();
+        let _ = self
+            .call_api(
+                "setGroupVoiceChatState",
+                json!({
+                    "chat_guid": chat_guid,
+                    "voice_chat_id": voice_chat_id,
+                    "action": action,
+                    "participant_object_guid": self_guid
+                }),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn leave_group_voice_chat(
+        &self,
+        chat_guid: &str,
+        voice_chat_id: &str,
+        discard: bool,
+    ) -> Result<(), String> {
+        let method = if discard {
+            "discardGroupVoiceChat"
+        } else {
+            "leaveGroupVoiceChat"
+        };
+        let _ = self
+            .call_api(
+                method,
+                json!({
+                    "chat_guid": chat_guid,
+                    "voice_chat_id": voice_chat_id
+                }),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_live_stream_info(
+        &self,
+        live_id: &str,
+        access_token: &str,
+    ) -> Result<Value, String> {
+        self.call_api(
+            "getLivePlayUrl",
+            json!({
+                "live_id": live_id,
+                "access_token": access_token
+            }),
+            None,
+        )
+        .await
+    }
+
+    pub async fn get_call_logs(&self) -> Vec<RubikaCallLogSummary> {
+        let dialogs = self.dialogs.lock().await;
+        let mut logs = Vec::new();
+        for d in dialogs.iter() {
+            for m in &d.messages {
+                if m.text.contains("تماس ") || m.text.contains("پخش زنده") {
+                    logs.push(RubikaCallLogSummary {
+                        id: m.id.clone(),
+                        chat_id: d.id.clone(),
+                        title: d.title.clone(),
+                        summary: m.text.clone(),
+                        time: m.time.clone(),
+                        missed: m.text.contains("ناموفق") || m.text.contains("بی‌پاسخ"),
+                    });
+                }
+            }
+        }
+        logs.reverse();
+        logs
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RubikaVoiceChatSession {
+    pub voice_chat_id: String,
+    pub chat_guid: String,
+    pub title: String,
+    pub participants_count: i64,
+    pub self_guid: String,
+    pub is_existing: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RubikaVoiceChatJoinResult {
+    pub voice_chat_id: String,
+    pub sdp_answer_data: String,
+    pub participants_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RubikaCallLogSummary {
+    pub id: String,
+    pub chat_id: String,
+    pub title: String,
+    pub summary: String,
+    pub time: String,
+    pub missed: bool,
 }
 
 fn val_as_id(v: &Value) -> Option<String> {
@@ -1727,6 +1920,24 @@ fn format_rubika_fallback_text(m: &Value, pnames: &HashMap<String, String>) -> S
             "🎬 پست روبینو".to_string()
         } else {
             format!("🎬 پست روبینو: {cap}")
+        };
+    }
+    if let Some(mc) = m.get("message_call").filter(|v| !v.is_null()) {
+        let reason = mc["discard_reason"].as_str().unwrap_or("");
+        let dur = val_as_i32(&mc["duration"]).unwrap_or(0);
+        let is_video = mc["call_type"].as_str().map(|s| s.contains("Video")).unwrap_or(false)
+            || mc["is_video"].as_bool().unwrap_or(false);
+        let icon = if is_video { "📹" } else { "📞" };
+        let label = if is_video { "تماس تصویری" } else { "تماس صوتی" };
+        return match reason {
+            "Missed" => format!("{icon} {label} بی‌پاسخ"),
+            "Canceled" => format!("{icon} {label} لغوشده"),
+            "Busy" => format!("{icon} {label} (مشغول)"),
+            _ if dur > 0 => format!(
+                "{icon} {label} ({})",
+                format_duration_mmss(Some(dur)).unwrap_or_else(|| format!("{dur} ثانیه"))
+            ),
+            _ => format!("{icon} {label}"),
         };
     }
     if let Some(lv) = m.get("live_data").filter(|v| !v.is_null()) {
@@ -2132,5 +2343,35 @@ mod tests {
         let clean_json = sanitize_http_error_body(reqwest::StatusCode::UNAUTHORIZED, json_err);
         assert!(clean_json.contains("HTTP 401"));
         assert!(clean_json.contains("INVALID_AUTH"));
+    }
+
+    #[test]
+    fn parses_rubika_call_and_live_messages() {
+        let pnames = HashMap::new();
+        let call_msg = json!({
+            "message_id": 2001,
+            "time": 1700000100,
+            "author_object_guid": "u0PEER",
+            "message_call": {
+                "discard_reason": "Hangup",
+                "duration": 75,
+                "call_type": "Voice"
+            }
+        });
+        let (_, parsed_call) = parse_rubika_message(&call_msg, &pnames, "u0ME", 0);
+        assert!(parsed_call.text.contains("تماس صوتی"));
+        assert!(parsed_call.text.contains("1:15"));
+
+        let missed_msg = json!({
+            "message_id": 2002,
+            "time": 1700000200,
+            "author_object_guid": "u0PEER",
+            "message_call": {
+                "discard_reason": "Missed",
+                "is_video": true
+            }
+        });
+        let (_, parsed_missed) = parse_rubika_message(&missed_msg, &pnames, "u0ME", 1);
+        assert!(parsed_missed.text.contains("تماس تصویری بی‌پاسخ"));
     }
 }
