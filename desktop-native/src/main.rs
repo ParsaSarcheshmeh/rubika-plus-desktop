@@ -1,21 +1,29 @@
 use rubika_plus_core::{Brand, CoreSnapshot, Dialog, NativeCore};
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{
-    button, column, container, horizontal_space, row, scrollable, stack, text, text_input,
+    button, column, container, horizontal_space, image, row, scrollable, stack, text, text_input,
     vertical_space, Column,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
+const APP_ICON_BYTES: &[u8] = include_bytes!("../../src-tauri/icons/128x128@2x.png");
+
 pub fn main() -> iced::Result {
     let title = match Brand::current() {
-        Brand::Bale => "Bale Plus — Native Rust Desktop (Zero WebView)",
-        Brand::Rubika => "Rubika Plus — Native Rust Desktop (Zero WebView)",
-        Brand::Eitaa => "Eitaa Plus — Native Rust Desktop (Zero WebView)",
+        Brand::Bale => "Bale Plus v1.0.1 — Native Rust Desktop",
+        Brand::Rubika => "Rubika Plus v1.0.1 — Native Rust Desktop",
+        Brand::Eitaa => "Eitaa Plus v1.0.1 — Native Rust Desktop",
     };
+
+    let win_icon = iced::window::icon::from_file_data(APP_ICON_BYTES, None).ok();
 
     iced::application(title, App::update, App::view)
         .theme(App::theme)
-        .window_size(Size::new(1240.0, 800.0))
+        .window(iced::window::Settings {
+            size: Size::new(1240.0, 800.0),
+            icon: win_icon,
+            ..Default::default()
+        })
         .run_with(App::new)
 }
 
@@ -62,6 +70,15 @@ enum Msg {
     ToggleMeetVideo,
     EndMeet,
     WipeData,
+    AuthPhoneChanged(String),
+    AuthOtpChanged(String),
+    AuthPasswordChanged(String),
+    AuthSubmitPhone,
+    AuthSubmitOtp,
+    AuthSubmitPassword,
+    AuthReset,
+    AuthEnterDemo,
+    AuthLogout,
 }
 
 #[derive(Clone, Copy)]
@@ -258,12 +275,16 @@ struct App {
     decoy_mode: bool,
     show_vault: bool,
     toast: String,
+    auth_phone: String,
+    auth_otp: String,
+    auth_password: String,
 }
 
 impl App {
     fn new() -> (Self, iced::Task<Msg>) {
         let snap = NativeCore::global().snapshot();
         let active_chat_id = snap.dialogs.first().map(|d| d.id.clone()).unwrap_or_default();
+        let auth_phone = snap.auth.phone.clone();
         (
             Self {
                 snap,
@@ -276,6 +297,9 @@ impl App {
                 decoy_mode: false,
                 show_vault: false,
                 toast: String::new(),
+                auth_phone,
+                auth_otp: String::new(),
+                auth_password: String::new(),
             },
             iced::Task::none(),
         )
@@ -366,11 +390,40 @@ impl App {
                 self.snap = core.wipe_all();
                 self.toast = "داده‌های محلی پاک‌سازی شد".into();
             }
+            Msg::AuthPhoneChanged(v) => self.auth_phone = v,
+            Msg::AuthOtpChanged(v) => self.auth_otp = v,
+            Msg::AuthPasswordChanged(v) => self.auth_password = v,
+            Msg::AuthSubmitPhone => {
+                self.snap = core.auth_request_otp(&self.auth_phone);
+            }
+            Msg::AuthSubmitOtp => {
+                self.snap = core.auth_verify_otp(&self.auth_otp);
+            }
+            Msg::AuthSubmitPassword => {
+                self.snap = core.auth_verify_password(&self.auth_password);
+            }
+            Msg::AuthReset => {
+                self.auth_otp.clear();
+                self.auth_password.clear();
+                self.snap = core.auth_reset_step();
+            }
+            Msg::AuthEnterDemo => {
+                self.snap = core.auth_enter_demo();
+            }
+            Msg::AuthLogout => {
+                self.auth_otp.clear();
+                self.auth_password.clear();
+                self.snap = core.auth_logout();
+            }
         }
     }
 
     fn view(&self) -> Element<'_, Msg> {
         let pal = palette_for(self.snap.brand, &self.snap.prefs.theme_skin);
+
+        if !self.snap.signed_in {
+            return self.view_sign_in(pal);
+        }
 
         if self.decoy_mode {
             return container(
@@ -1109,6 +1162,9 @@ impl App {
             )
             .on_press(Msg::ToggleFastMotion)
             .padding([10, 14]),
+            button(text("خروج از حساب کاربری (بازگشت به ورود)").size(13).color(pal.danger))
+                .on_press(Msg::AuthLogout)
+                .padding([10, 14]),
         ]
         .spacing(12)
         .padding(22);
@@ -1122,5 +1178,130 @@ impl App {
                 ..Default::default()
             })
             .into()
+    }
+
+    fn view_sign_in(&self, pal: SkinPalette) -> Element<'_, Msg> {
+        let auth = &self.snap.auth;
+        let title = format!("ورود به {}", self.snap.brand.display_name());
+        let icon_img = image(image::Handle::from_bytes(APP_ICON_BYTES))
+            .width(Length::Fixed(78.0))
+            .height(Length::Fixed(78.0));
+
+        let mut card = Column::new()
+            .spacing(14)
+            .align_x(Alignment::Center)
+            .push(icon_img)
+            .push(text(title).size(24).color(pal.text))
+            .push(
+                text("نسخه 1.0.1 • هسته بومی Rust • بدون ردیاب")
+                    .size(12)
+                    .color(pal.accent),
+            )
+            .push(
+                text(auth.status_message.clone())
+                    .size(13)
+                    .color(pal.text_sub),
+            );
+
+        if let Some(ref err) = auth.error_message {
+            card = card.push(
+                container(text(err.clone()).size(12).color(pal.danger))
+                    .padding([8, 12])
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(Color { a: 0.14, ..pal.danger })),
+                        border: Border { color: pal.danger, width: 1.0, radius: 10.0.into() },
+                        ..Default::default()
+                    }),
+            );
+        }
+
+        match auth.step.as_str() {
+            "otp" => {
+                card = card
+                    .push(
+                        text_input("کد تایید پیامکی / بله...", &self.auth_otp)
+                            .on_input(Msg::AuthOtpChanged)
+                            .on_submit(Msg::AuthSubmitOtp)
+                            .padding(12)
+                            .width(Length::Fixed(320.0)),
+                    )
+                    .push(
+                        button(text("تایید کد و ورود").size(14).color(Color::WHITE))
+                            .on_press(Msg::AuthSubmitOtp)
+                            .padding([11, 28]),
+                    )
+                    .push(
+                        button(text("تغییر شماره موبایل").size(12).color(pal.text_sub))
+                            .on_press(Msg::AuthReset)
+                            .padding([6, 12]),
+                    );
+            }
+            "password" => {
+                card = card
+                    .push(
+                        text_input("گذرواژه تایید دو مرحله‌ای...", &self.auth_password)
+                            .secure(true)
+                            .on_input(Msg::AuthPasswordChanged)
+                            .on_submit(Msg::AuthSubmitPassword)
+                            .padding(12)
+                            .width(Length::Fixed(320.0)),
+                    )
+                    .push(
+                        button(text("ورود با گذرواژه").size(14).color(Color::WHITE))
+                            .on_press(Msg::AuthSubmitPassword)
+                            .padding([11, 28]),
+                    );
+            }
+            _ => {
+                card = card
+                    .push(
+                        text_input("شماره موبایل (مثلاً 09123456789)...", &self.auth_phone)
+                            .on_input(Msg::AuthPhoneChanged)
+                            .on_submit(Msg::AuthSubmitPhone)
+                            .padding(12)
+                            .width(Length::Fixed(320.0)),
+                    )
+                    .push(
+                        button(text("ارسال کد تایید").size(14).color(Color::WHITE))
+                            .on_press(Msg::AuthSubmitPhone)
+                            .padding([11, 28]),
+                    );
+            }
+        }
+
+        card = card.push(
+            button(text("مشاهده پیش‌نمایش آفلاین بدون ورود").size(12).color(pal.text_sub))
+                .on_press(Msg::AuthEnterDemo)
+                .padding([6, 12]),
+        );
+
+        let card_box = container(card)
+            .padding(30)
+            .width(Length::Fixed(420.0))
+            .style(move |_| container::Style {
+                background: Some(Background::Color(pal.panel)),
+                border: Border { color: pal.border, width: 1.0, radius: 22.0.into() },
+                ..Default::default()
+            });
+
+        let bg_canvas = Canvas::new(LivingWallpaperCanvas {
+            wallpaper: self.snap.prefs.wallpaper.clone(),
+            canvas_bg: pal.canvas_bg,
+            accent: pal.accent,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+        stack![
+            bg_canvas,
+            container(card_box)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .center_x(Length::Fill)
+                .center_y(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
     }
 }

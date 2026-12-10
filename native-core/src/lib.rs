@@ -1,3 +1,6 @@
+pub mod auth;
+pub use auth::AuthState;
+
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -166,6 +169,8 @@ pub struct LinkCheckResult {
 pub struct CoreSnapshot {
     pub brand: Brand,
     pub signed_in: bool,
+    #[serde(default)]
+    pub auth: AuthState,
     pub display_name: String,
     pub phone: String,
     pub device_hash: String,
@@ -278,9 +283,10 @@ impl NativeCore {
 
         CoreSnapshot {
             brand,
-            signed_in: true,
+            signed_in: false,
+            auth: AuthState::default(),
             display_name: format!("کاربر {}", brand.display_name()),
-            phone: "+98 912 ••• ••84".into(),
+            phone: String::new(),
             device_hash: generate_anon_hash(),
             privacy: PrivacyState {
                 blocked_count: recent.len() as u64 + 11,
@@ -640,6 +646,144 @@ impl NativeCore {
         guard.clone()
     }
 
+    pub fn auth_request_otp(&self, phone_raw: &str) -> CoreSnapshot {
+        let (brand, dev_hash) = {
+            let g = self.state.lock().unwrap();
+            (g.brand, g.device_hash.clone())
+        };
+        let res = auth::request_otp_live(brand, phone_raw, &dev_hash);
+        let mut guard = self.state.lock().unwrap();
+        match res {
+            Ok((normalized, tx_hash, msg)) => {
+                guard.phone = format!("+{normalized}");
+                guard.auth.phone = normalized;
+                guard.auth.transaction_hash = Some(tx_hash);
+                guard.auth.step = "otp".to_string();
+                guard.auth.status_message = msg;
+                guard.auth.error_message = None;
+                guard.privacy.allowed_count += 1;
+            }
+            Err(err) => {
+                guard.auth.error_message = Some(err);
+            }
+        }
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn auth_verify_otp(&self, code: &str) -> CoreSnapshot {
+        let (brand, tx_hash, phone) = {
+            let g = self.state.lock().unwrap();
+            (
+                g.brand,
+                g.auth.transaction_hash.clone().unwrap_or_default(),
+                g.auth.phone.clone(),
+            )
+        };
+        let res = auth::verify_otp_live(brand, &tx_hash, code, &phone);
+        let mut guard = self.state.lock().unwrap();
+        match res {
+            Ok(auth::VerifyOutcome::Authenticated {
+                user_id,
+                display_name,
+                jwt,
+            }) => {
+                guard.signed_in = true;
+                guard.display_name = display_name.clone();
+                guard.phone = format!("+{phone}");
+                guard.auth.authenticated = true;
+                guard.auth.mode = "user".to_string();
+                guard.auth.step = "done".to_string();
+                guard.auth.user_id = Some(user_id);
+                guard.auth.display_name = display_name;
+                guard.auth.jwt_token = if jwt.is_empty() { None } else { Some(jwt) };
+                guard.auth.status_message = "ورود امن با موفقیت انجام شد.".to_string();
+                guard.auth.error_message = None;
+                guard.privacy.allowed_count += 1;
+            }
+            Ok(auth::VerifyOutcome::NeedsPassword) => {
+                guard.auth.step = "password".to_string();
+                guard.auth.status_message = "تایید دو مرحله‌ای فعال است؛ گذرواژه را وارد کنید.".to_string();
+                guard.auth.error_message = None;
+            }
+            Err(err) => {
+                guard.auth.error_message = Some(err);
+            }
+        }
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn auth_verify_password(&self, password: &str) -> CoreSnapshot {
+        let (brand, tx_hash, phone) = {
+            let g = self.state.lock().unwrap();
+            (
+                g.brand,
+                g.auth.transaction_hash.clone().unwrap_or_default(),
+                g.auth.phone.clone(),
+            )
+        };
+        let res = auth::verify_password_live(brand, &tx_hash, password, &phone);
+        let mut guard = self.state.lock().unwrap();
+        match res {
+            Ok(auth::VerifyOutcome::Authenticated {
+                user_id,
+                display_name,
+                jwt,
+            }) => {
+                guard.signed_in = true;
+                guard.display_name = display_name.clone();
+                guard.auth.authenticated = true;
+                guard.auth.mode = "user".to_string();
+                guard.auth.step = "done".to_string();
+                guard.auth.user_id = Some(user_id);
+                guard.auth.display_name = display_name;
+                guard.auth.jwt_token = if jwt.is_empty() { None } else { Some(jwt) };
+                guard.auth.status_message = "ورود دو مرحله‌ای با موفقیت انجام شد.".to_string();
+                guard.auth.error_message = None;
+            }
+            Ok(auth::VerifyOutcome::NeedsPassword) => {
+                guard.auth.error_message = Some("گذرواژه نادرست است.".into());
+            }
+            Err(err) => {
+                guard.auth.error_message = Some(err);
+            }
+        }
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn auth_reset_step(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        guard.auth.step = "phone".to_string();
+        guard.auth.transaction_hash = None;
+        guard.auth.error_message = None;
+        guard.auth.status_message = "برای شروع، شماره موبایل خود را وارد کنید.".to_string();
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn auth_enter_demo(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        guard.signed_in = true;
+        guard.auth.authenticated = true;
+        guard.auth.mode = "demo".to_string();
+        guard.auth.step = "done".to_string();
+        guard.auth.error_message = None;
+        guard.auth.status_message = "حالت پیش‌نمایش آفلاین فعال است.".to_string();
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn auth_logout(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        guard.signed_in = false;
+        guard.auth = AuthState::default();
+        guard.active_meet = None;
+        self.persist(&guard);
+        guard.clone()
+    }
+
     pub fn end_meet(&self) -> CoreSnapshot {
         let mut guard = self.state.lock().unwrap();
         guard.active_meet = None;
@@ -881,8 +1025,47 @@ mod android_jni {
             "end" => NativeCore::global().end_meet(),
             "rotate_hash" => NativeCore::global().rotate_device_hash(),
             "wipe" => NativeCore::global().wipe_all(),
+            "auth_reset" => NativeCore::global().auth_reset_step(),
+            "auth_demo" => NativeCore::global().auth_enter_demo(),
+            "auth_logout" => NativeCore::global().auth_logout(),
             _ => NativeCore::global().snapshot(),
         };
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeAuthRequestOtp(
+        mut env: JNIEnv,
+        _cls: JClass,
+        phone: JString,
+    ) -> jstring {
+        let ph = from_jstring(&mut env, phone);
+        let snap = NativeCore::global().auth_request_otp(&ph);
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeAuthVerifyOtp(
+        mut env: JNIEnv,
+        _cls: JClass,
+        code: JString,
+    ) -> jstring {
+        let c = from_jstring(&mut env, code);
+        let snap = NativeCore::global().auth_verify_otp(&c);
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeAuthVerifyPassword(
+        mut env: JNIEnv,
+        _cls: JClass,
+        password: JString,
+    ) -> jstring {
+        let pw = from_jstring(&mut env, password);
+        let snap = NativeCore::global().auth_verify_password(&pw);
         let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
         to_jstring(&env, &json)
     }
