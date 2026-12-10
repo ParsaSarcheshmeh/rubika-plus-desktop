@@ -569,9 +569,9 @@ body,
 }
 
 .app-frame.mobile-mode .settings-modal {
-  display: flex;
-  flex-direction: column;
-  grid-template-columns: none;
+  display: flex !important;
+  flex-direction: column !important;
+  grid-template-columns: none !important;
   width: 100%;
   height: min(90dvh, calc(100dvh - 32px));
   max-height: calc(100dvh - 32px);
@@ -580,9 +580,9 @@ body,
 }
 
 .app-frame.mobile-mode .settings-nav {
-  width: 100%;
-  height: auto;
-  flex-direction: row;
+  width: 100% !important;
+  height: auto !important;
+  flex-direction: row !important;
   align-items: center;
   overflow-x: auto;
   overflow-y: hidden;
