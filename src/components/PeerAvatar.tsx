@@ -49,7 +49,6 @@ function loadAvatarDataUrl(
       avatarCache.set(key, url);
       return url;
     } catch {
-      avatarCache.set(key, null);
       return null;
     } finally {
       inflightRequests.delete(key);

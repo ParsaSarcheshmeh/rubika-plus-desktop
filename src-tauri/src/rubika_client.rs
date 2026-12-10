@@ -108,6 +108,62 @@ pub struct RubikaEngine {
     pub peer_names: Mutex<HashMap<String, String>>,
     pub last_msg_ids: Mutex<HashMap<String, String>>,
     pub storages: Mutex<HashMap<String, String>>,
+    pub api_urls: Mutex<Vec<String>>,
+}
+
+fn format_rubika_status_det(status: &str, det: &str) -> String {
+    match det {
+        "INVALID_AUTH" => "نشست روبیکا منقضی یا نامعتبر شده است؛ لطفاً دوباره وارد شوید (INVALID_AUTH)".to_string(),
+        "NOT_REGISTERED" => "دستگاه هنوز در روبیکا ثبت نشده است (NOT_REGISTERED)".to_string(),
+        "TOO_REQUESTS" => "تعداد درخواست‌ها بیش از حد مجاز است؛ چند لحظه بعد تلاش کنید (TOO_REQUESTS)".to_string(),
+        "CODE_IS_USED" => "این کد تأیید قبلاً استفاده شده است؛ کد جدید درخواست کنید (CODE_IS_USED)".to_string(),
+        "CODE_IS_EXPIRED" => "کد تأیید منقضی شده است؛ دوباره کد بگیرید (CODE_IS_EXPIRED)".to_string(),
+        "CODE_IS_INVALID" => "کد تأیید واردشده نادرست است (CODE_IS_INVALID)".to_string(),
+        "INVALID_INPUT" => "اطلاعات ارسالی نامعتبر است (INVALID_INPUT)".to_string(),
+        "SERVER_ERROR" => "خطای موقت سرور روبیکا؛ لطفاً دوباره تلاش کنید (SERVER_ERROR)".to_string(),
+        _ => format!("خطای سرور روبیکا: {status} ({det})"),
+    }
+}
+
+fn sanitize_http_error_body(status: reqwest::StatusCode, body: &[u8]) -> String {
+    let code = status.as_u16();
+    if let Ok(val) = serde_json::from_slice::<Value>(body) {
+        let st = val.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        let det = val.get("status_det").and_then(|v| v.as_str()).unwrap_or("");
+        if !det.is_empty() {
+            return format!("خطای HTTP {code} — {}", format_rubika_status_det(st, det));
+        }
+        if !st.is_empty() {
+            return format!("خطای HTTP {code} از سرور روبیکا ({st})");
+        }
+    }
+    let text = String::from_utf8_lossy(body);
+    let trimmed = text.trim();
+    if trimmed.contains('<') && trimmed.contains('>') {
+        // Strip HTML tags returned by IIS/HTTPAPI error pages cleanly
+        let mut plain = String::new();
+        let mut in_tag = false;
+        for ch in trimmed.chars() {
+            match ch {
+                '<' => in_tag = true,
+                '>' => {
+                    in_tag = false;
+                    plain.push(' ');
+                }
+                _ if !in_tag => plain.push(ch),
+                _ => {}
+            }
+        }
+        let compact: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+        let short: String = compact.chars().take(120).collect();
+        if !short.is_empty() {
+            return format!("خطای HTTP {code} از سرور روبیکا ({short})");
+        }
+    }
+    if code == 411 {
+        return "خطای HTTP 411 (Length Required) از سرور روبیکا".to_string();
+    }
+    format!("خطای HTTP {code} از سرور روبیکا")
 }
 
 impl RubikaEngine {
@@ -129,6 +185,7 @@ impl RubikaEngine {
             peer_names: Mutex::new(HashMap::new()),
             last_msg_ids: Mutex::new(HashMap::new()),
             storages: Mutex::new(HashMap::new()),
+            api_urls: Mutex::new(Vec::new()),
         }
     }
 
@@ -149,14 +206,25 @@ impl RubikaEngine {
             "client": Self::client_meta(),
             "method": "getDCs"
         });
+        let body_bytes = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
         let resp = self
             .http
             .post(url)
-            .json(&body)
+            .header("Content-Type", "application/json")
+            .header("Content-Length", body_bytes.len().to_string())
+            .body(body_bytes)
             .send()
             .await
             .map_err(|e| format!("خطا در دریافت سرورهای روبیکا: {e}"))?;
-        let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let http_status = resp.status();
+        if !http_status.is_success() {
+            let err_bytes = resp.bytes().await.unwrap_or_default();
+            return Err(sanitize_http_error_body(http_status, &err_bytes));
+        }
+        let val: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("پاسخ نامعتبر getDCs روبیکا: {e}"))?;
         if let Some(st_map) = val["data"]["storages"].as_object() {
             let mut st = self.storages.lock().await;
             for (k, v) in st_map {
@@ -165,18 +233,61 @@ impl RubikaEngine {
                 }
             }
         }
-        let api_url = val["data"]["default_api_urls"]
+        let urls_vec: Vec<String> = val["data"]["default_api_urls"]
             .as_array()
-            .and_then(|a| a.first())
-            .and_then(|v| v.as_str())
-            .unwrap_or(FALLBACK_API_URL)
-            .to_string();
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !urls_vec.is_empty() {
+            *self.api_urls.lock().await = urls_vec.clone();
+        }
+        let api_url = urls_vec
+            .first()
+            .cloned()
+            .unwrap_or_else(|| FALLBACK_API_URL.to_string());
         let sock_url = val["data"]["default_sockets"]
             .as_array()
             .and_then(|a| a.first())
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
         Ok((api_url, sock_url))
+    }
+
+    async fn rotate_api_url(&self, failed_url: Option<&str>) -> Option<String> {
+        let mut urls = self.api_urls.lock().await;
+        if urls.is_empty() {
+            drop(urls);
+            if let Ok((api, sock)) = self.discover_dcs().await {
+                let urls_after = self.api_urls.lock().await;
+                let next = urls_after
+                    .iter()
+                    .find(|u| failed_url.map_or(true, |f| u.as_str() != f))
+                    .cloned()
+                    .unwrap_or(api);
+                let mut s = self.session.lock().await;
+                s.api_url = Some(next.clone());
+                s.socket_url = sock;
+                return Some(next);
+            }
+            return None;
+        }
+        if urls.len() > 1 {
+            let first = urls.remove(0);
+            urls.push(first);
+        }
+        let next = urls
+            .iter()
+            .find(|u| failed_url.map_or(true, |f| u.as_str() != f))
+            .cloned()
+            .or_else(|| urls.first().cloned());
+        if let Some(ref u) = next {
+            let mut s = self.session.lock().await;
+            s.api_url = Some(u.clone());
+        }
+        next
     }
 
     pub async fn get_storage_url(&self, dc_id: &str) -> Result<String, String> {
@@ -230,13 +341,11 @@ impl RubikaEngine {
             }
             Err(err)
                 if err.contains("HTTP 5")
+                    || err.contains("HTTP 4")
                     || err.contains("خطا در ارتباط با روبیکا") =>
             {
-                if let Ok((api, sock)) = self.discover_dcs().await {
-                    let mut s = self.session.lock().await;
-                    s.api_url = Some(api);
-                    s.socket_url = sock;
-                }
+                let prev_url = self.session.lock().await.api_url.clone();
+                let _ = self.rotate_api_url(prev_url.as_deref()).await;
                 self.call_api_once(method, input, tmp_session_override).await
             }
             Err(err) => Err(err),
@@ -305,20 +414,23 @@ impl RubikaEngine {
             )
         };
 
+        let envelope_bytes = serde_json::to_vec(&envelope).map_err(|e| e.to_string())?;
         let resp = self
             .http
             .post(url)
             .header("Content-Type", "application/json")
+            .header("Content-Length", envelope_bytes.len().to_string())
             .header("Origin", "https://web.rubika.ir")
             .header("Referer", "https://web.rubika.ir/")
-            .json(&envelope)
+            .body(envelope_bytes)
             .send()
             .await
             .map_err(|e| format!("خطا در ارتباط با روبیکا: {e}"))?;
 
         let http_status = resp.status();
         if !http_status.is_success() {
-            return Err(format!("خطای HTTP {} از سرور روبیکا", http_status.as_u16()));
+            let err_bytes = resp.bytes().await.unwrap_or_default();
+            return Err(sanitize_http_error_body(http_status, &err_bytes));
         }
 
         let raw_json: Value = resp
@@ -339,7 +451,7 @@ impl RubikaEngine {
                 .get("status_det")
                 .and_then(|v| v.as_str())
                 .unwrap_or("UNKNOWN_ERROR");
-            return Err(format!("خطای سرور روبیکا: {status} ({det})"));
+            return Err(format_rubika_status_det(status, det));
         }
 
         Ok(parsed)
@@ -842,7 +954,7 @@ impl RubikaEngine {
                 .clone()
                 .ok_or_else(|| "نشست روبیکا برای دانلود فایل یافت نشد".to_string())?
         };
-        let url = self.get_storage_url(&dc_id.to_string()).await?;
+        let mut url = self.get_storage_url(&dc_id.to_string()).await?;
         let chunk_size: usize = 262_144;
         let mut out: Vec<u8> = Vec::new();
         let mut offset: usize = 0;
@@ -852,6 +964,7 @@ impl RubikaEngine {
             None
         };
         let mut use_transformed_auth = false;
+        let mut retried_dc_refresh = false;
 
         loop {
             if out.len() >= max_bytes {
@@ -882,8 +995,10 @@ impl RubikaEngine {
                 .header("start-index", offset.to_string())
                 .header("last-index", target_end.to_string())
                 .header("Content-Type", "text/plain")
+                .header("Content-Length", "0")
                 .header("Origin", "https://web.rubika.ir")
                 .header("Referer", "https://web.rubika.ir/")
+                .body(Vec::<u8>::new())
                 .send()
                 .await
                 .map_err(|e| format!("خطا در دانلود از CDN روبیکا: {e}"))?;
@@ -901,19 +1016,44 @@ impl RubikaEngine {
                 .await
                 .map_err(|e| format!("خطا در خواندن بایت‌های فایل: {e}"))?;
 
-            let is_auth_err = !status.is_success()
-                || (chunk.starts_with(b"{")
-                    && serde_json::from_slice::<Value>(&chunk)
-                        .ok()
-                        .and_then(|v| v["status"].as_str().map(|s| s != "OK"))
-                        .unwrap_or(false));
+            let json_err_status = if chunk.starts_with(b"{") {
+                serde_json::from_slice::<Value>(&chunk).ok().and_then(|v| {
+                    let st = v["status"].as_str()?;
+                    if st != "OK" {
+                        Some(
+                            v["status_det"]
+                                .as_str()
+                                .unwrap_or(st)
+                                .to_string(),
+                        )
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
 
-            if is_auth_err {
+            if !status.is_success() || json_err_status.is_some() {
                 if offset == 0 && !use_transformed_auth {
                     use_transformed_auth = true;
                     continue;
                 }
-                return Err(format!("خطای دریافت فایل از سرور روبیکا ({status})"));
+                if offset == 0 && !retried_dc_refresh {
+                    retried_dc_refresh = true;
+                    if self.discover_dcs().await.is_ok() {
+                        if let Ok(fresh_url) = self.get_storage_url(&dc_id.to_string()).await {
+                            if fresh_url != url {
+                                url = fresh_url;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                if let Some(det) = json_err_status {
+                    return Err(format_rubika_status_det("ERROR", &det));
+                }
+                return Err(sanitize_http_error_body(status, &chunk));
             }
 
             if total_len.is_none() {
@@ -1100,6 +1240,7 @@ impl RubikaEngine {
                     .header("part-number", part_num.to_string())
                     .header("total-part", total_parts.to_string())
                     .header("chunk-size", chunk.len().to_string())
+                    .header("Content-Length", chunk.len().to_string())
                     .header("Origin", "https://web.rubika.ir")
                     .header("Referer", "https://web.rubika.ir/")
                     .body(chunk.to_vec())
@@ -1107,10 +1248,25 @@ impl RubikaEngine {
                     .await
                     .map_err(|e| format!("خطا در ارسال بخش {part_num} فایل: {e}"))?;
 
+                let up_status = resp.status();
+                if !up_status.is_success() {
+                    let err_bytes = resp.bytes().await.unwrap_or_default();
+                    return Err(sanitize_http_error_body(up_status, &err_bytes));
+                }
+
                 let up_val: Value = resp
                     .json()
                     .await
                     .map_err(|e| format!("پاسخ نامعتبر آپلود: {e}"))?;
+                if let Some(st) = up_val.get("status").and_then(|v| v.as_str()) {
+                    if st != "OK" {
+                        let det = up_val
+                            .get("status_det")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("UPLOAD_ERROR");
+                        return Err(format_rubika_status_det(st, det));
+                    }
+                }
                 if part_num == total_parts {
                     access_hash_rec = up_val["data"]["access_hash_rec"]
                         .as_str()
@@ -1958,5 +2114,23 @@ mod tests {
         assert_eq!(st_med.kind, "sticker");
         assert_eq!(st_med.storage_version, Some(3));
         assert_eq!(st_med.mime_type, "image/webp");
+    }
+
+    #[test]
+    fn formats_status_det_and_sanitizes_http_errors() {
+        assert!(format_rubika_status_det("ERROR_GENERIC", "INVALID_AUTH").contains("منقضی"));
+        assert!(format_rubika_status_det("ERROR_ACTION", "NOT_REGISTERED").contains("NOT_REGISTERED"));
+        assert!(format_rubika_status_det("ERROR_GENERIC", "TOO_REQUESTS").contains("TOO_REQUESTS"));
+
+        let html_411 = b"<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\"><html><body><h2>HTTP Error 411. The request must be chunked or have a content length.</h2></body></html>";
+        let clean = sanitize_http_error_body(reqwest::StatusCode::LENGTH_REQUIRED, html_411);
+        assert!(clean.contains("HTTP 411"));
+        assert!(!clean.contains('<'));
+        assert!(!clean.contains('>'));
+
+        let json_err = br#"{"status":"ERROR_GENERIC","status_det":"INVALID_AUTH"}"#;
+        let clean_json = sanitize_http_error_body(reqwest::StatusCode::UNAUTHORIZED, json_err);
+        assert!(clean_json.contains("HTTP 401"));
+        assert!(clean_json.contains("INVALID_AUTH"));
     }
 }
