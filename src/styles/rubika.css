@@ -2085,3 +2085,242 @@ body,
   z-index: 95;
   animation: sheetSnap 0.16s var(--tg-spring) both;
 }
+
+/* =========================================================
+   WINDOWS 11 TITLEBAR, PRIVACY VEIL, LOCKSCREEN & THEMES
+========================================================= */
+.app-frame {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-shell);
+}
+
+.app-viewport {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.app-frame.no-anim *,
+.app-frame.no-anim *::before,
+.app-frame.no-anim *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}
+
+.hide-hover-tools .tg-hover-tools {
+  display: none !important;
+}
+
+.win-titlebar {
+  height: 34px;
+  flex-shrink: 0;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+  z-index: 60;
+}
+
+.win-titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 10px;
+  height: 100%;
+}
+
+.win-titlebar-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.win-titlebar-name {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.win-titlebar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--rubika-soft);
+  color: var(--tg-accent);
+}
+
+.win-titlebar-drag {
+  flex: 1;
+  height: 100%;
+}
+
+.win-titlebar-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+}
+
+.win-tool-btn {
+  width: 28px;
+  height: 24px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.win-tool-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.win-tool-btn.active,
+.win-tool-btn.armed {
+  color: var(--tg-accent);
+  background: var(--rubika-soft);
+}
+
+.win-caption-group {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+.win-caption-btn {
+  width: 46px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.win-caption-btn:hover {
+  background: var(--bg-hover);
+}
+
+.win-caption-btn.close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+
+.win-caption-btn.close:active {
+  background: #c50f1f;
+  color: #ffffff;
+}
+
+.privacy-veil .tg-dialog-name-text,
+.privacy-veil .tg-dialog-preview,
+.privacy-veil .tg-peer-title,
+.privacy-veil .tg-msg-text {
+  filter: blur(5px);
+  transition: filter 0.16s ease;
+}
+
+.privacy-veil .tg-dialog-row:hover .tg-dialog-name-text,
+.privacy-veil .tg-dialog-row:hover .tg-dialog-preview,
+.privacy-veil .tg-msg-row:hover .tg-msg-text,
+.privacy-veil .tg-chat-header-peer:hover .tg-peer-title {
+  filter: blur(0);
+}
+
+.lock-overlay {
+  position: fixed;
+  inset: 34px 0 0 0;
+  background: rgba(13, 19, 29, 0.72);
+  backdrop-filter: blur(16px);
+  z-index: 98;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.lock-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 28px 24px;
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: sheetSnap 0.18s var(--tg-spring) both;
+}
+
+[data-bubble-theme='classic'] {
+  --bg-bubble-out: #effdde;
+  --bg-bubble-in: #ffffff;
+}
+[data-theme='dark'][data-bubble-theme='classic'] {
+  --bg-bubble-out: #2b5278;
+  --bg-bubble-in: #182533;
+}
+[data-bubble-theme='slate'] {
+  --bg-bubble-out: #dce7f2;
+  --bg-bubble-in: #ffffff;
+}
+[data-theme='dark'][data-bubble-theme='slate'] {
+  --bg-bubble-out: #253649;
+  --bg-bubble-in: #1a232e;
+}
+[data-bubble-theme='sepia'] {
+  --bg-bubble-out: #f7ebd2;
+  --bg-bubble-in: #fffcf5;
+}
+[data-theme='dark'][data-bubble-theme='sepia'] {
+  --bg-bubble-out: #4a3a24;
+  --bg-bubble-in: #292218;
+}
+[data-bubble-theme='forest'] {
+  --bg-bubble-out: #d4edd9;
+  --bg-bubble-in: #f9fcf9;
+}
+[data-theme='dark'][data-bubble-theme='forest'] {
+  --bg-bubble-out: #173d28;
+  --bg-bubble-in: #16241b;
+}
+
+[data-font='system'] * {
+  font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+}
+[data-font='rounded'] * {
+  font-family: 'Vazirmatn', 'SF Pro Rounded', ui-rounded, system-ui, sans-serif;
+}
+[data-font='mono'] .tg-msg-text {
+  font-family: ui-monospace, 'Vazirmatn', 'Cascadia Code', monospace;
+}
+
+.tg-stage.wallpaper-dots {
+  background-image: radial-gradient(rgba(128, 128, 128, 0.25) 1.3px, transparent 1.3px);
+  background-size: 20px 20px;
+}
+
+.tg-stage.wallpaper-midnight {
+  background-color: #101d2c;
+}

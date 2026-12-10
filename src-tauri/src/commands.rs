@@ -205,6 +205,53 @@ pub async fn forward_chat_message(
 }
 
 #[tauri::command]
+pub async fn set_app_pin(
+    state: State<'_, AppState>,
+    pin: Option<String>,
+    auto_lock_mins: u32,
+) -> Result<StoredSession, String> {
+    let enabled = storage::set_pin_secret(pin.as_deref())?;
+    let mut s = state.engine.session.lock().await;
+    s.has_pin = enabled;
+    s.prefs.auto_lock_mins = auto_lock_mins;
+    storage::save_session(&s)?;
+    Ok(s.clone())
+}
+
+#[tauri::command]
+pub async fn verify_app_pin(pin: String) -> Result<bool, String> {
+    Ok(storage::verify_pin_secret(&pin))
+}
+
+#[tauri::command]
+pub async fn rotate_device_fingerprint(state: State<'_, AppState>) -> Result<StoredSession, String> {
+    let mut s = state.engine.session.lock().await;
+    s.device_hash_hex = storage::generate_anon_device_hash();
+    storage::save_session(&s)?;
+    Ok(s.clone())
+}
+
+#[tauri::command]
+pub async fn export_privacy_report(state: State<'_, AppState>) -> Result<String, String> {
+    let snap = state.engine.firewall.snapshot();
+    let s = state.engine.session.lock().await.clone();
+    let payload = serde_json::json!({
+        "client": "Rubika Client (Unofficial Privacy Desktop)",
+        "ghost_mode": snap.ghost_mode,
+        "strip_fingerprints": snap.strip_fingerprints,
+        "has_pin_lock": s.has_pin,
+        "device_hash_preview": format!("{}...", &s.device_hash_hex.chars().take(12).collect::<String>()),
+        "blocked_count": snap.blocked_count,
+        "allowed_count": snap.allowed_count,
+        "allowed_hosts": snap.allowed_hosts,
+        "blocked_hosts": snap.blocked_hosts,
+        "suppressed_methods": snap.suppressed_methods,
+        "recent_blocks": snap.recent_blocks,
+    });
+    serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn save_preferences(
     state: State<'_, AppState>,
     prefs: AppPreferences,

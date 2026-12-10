@@ -21,6 +21,15 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppState { engine })
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(win) = app.get_webview_window("main") {
+                if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")) {
+                    let _ = win.set_icon(icon);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_session_info,
             commands::get_privacy_snapshot,
@@ -37,6 +46,10 @@ pub fn run() {
             commands::delete_chat_message,
             commands::toggle_chat_pin,
             commands::forward_chat_message,
+            commands::set_app_pin,
+            commands::verify_app_pin,
+            commands::rotate_device_fingerprint,
+            commands::export_privacy_report,
             commands::save_preferences,
             commands::save_theme_pref,
             commands::wipe_local_data,

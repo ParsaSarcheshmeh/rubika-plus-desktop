@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Bell, LogOut, Palette, ShieldCheck, Sliders, User, X } from 'lucide-react';
+import {
+  Bell,
+  FileJson,
+  KeyRound,
+  LogOut,
+  Palette,
+  RefreshCw,
+  ShieldCheck,
+  Sliders,
+  User,
+  X,
+} from 'lucide-react';
 import type { AppPreferences, PrivacySnapshot, StoredSession } from '../types';
 
 interface Props {
@@ -12,22 +23,42 @@ interface Props {
   onUpdateSession: (s: StoredSession) => void;
   onUpdatePrivacy: (p: PrivacySnapshot) => void;
   onOpenPrivacyDrawer: () => void;
+  onLockNow: () => void;
+  onToast: (msg: string) => void;
   onLogout: () => void;
 }
 
 const ACCENTS = [
   { name: 'آبی روبیکا', value: '#1e88e5' },
+  { name: 'آبی تلگرامی', value: '#2aabee' },
   { name: 'فیروزه‌ای', value: '#00a896' },
-  { name: 'نیلی', value: '#4f46e5' },
-  { name: 'یاقوتی', value: '#e11d48' },
-  { name: 'کهربایی', value: '#d97706' },
+  { name: 'نیلی', value: '#5e35b1' },
+  { name: 'زرشکی', value: '#e11d48' },
+  { name: 'کهربایی', value: '#f59e0b' },
+];
+
+const BUBBLE_THEMES = [
+  { id: 'brand', label: 'هماهنگ برند' },
+  { id: 'classic', label: 'کلاسیک' },
+  { id: 'slate', label: 'اسلیت سرد' },
+  { id: 'sepia', label: 'سپیا گرم' },
+  { id: 'forest', label: 'سبز جنگلی' },
 ];
 
 const WALLPAPERS = [
   { id: 'clean', label: 'ساده و خلوت' },
-  { id: 'lines', label: 'خطوط مورب نرم' },
+  { id: 'lines', label: 'طرح تلگرامی' },
   { id: 'grid', label: 'شبکه هندسی' },
-  { id: 'sky', label: 'آبی ملایم' },
+  { id: 'dots', label: 'نقطه‌چین' },
+  { id: 'azure', label: 'آبی روشن' },
+  { id: 'midnight', label: 'سرمه‌ای عمیق' },
+];
+
+const FONTS = [
+  { id: 'vazirmatn', label: 'وزیرمتن (پیش‌فرض)' },
+  { id: 'system', label: 'فونت سیستم' },
+  { id: 'rounded', label: 'گرد و نرم' },
+  { id: 'mono', label: 'کدنویسی خوانا' },
 ];
 
 export function SettingsModal({
@@ -39,10 +70,13 @@ export function SettingsModal({
   onUpdateSession,
   onUpdatePrivacy,
   onOpenPrivacyDrawer,
+  onLockNow,
+  onToast,
   onLogout,
 }: Props) {
-  const [tab, setTab] = useState<'account' | 'appearance' | 'privacy' | 'behavior'>('appearance');
+  const [tab, setTab] = useState<'appearance' | 'privacy' | 'behavior' | 'account'>('appearance');
   const [prefs, setPrefs] = useState<AppPreferences>(session.prefs);
+  const [pinInput, setPinInput] = useState('');
 
   const commitPrefs = async (next: AppPreferences) => {
     setPrefs(next);
@@ -66,6 +100,40 @@ export function SettingsModal({
     onUpdatePrivacy(next);
   };
 
+  const handleSavePin = async () => {
+    try {
+      const updated = await invoke<StoredSession>('set_app_pin', {
+        pin: pinInput.trim(),
+        autoLockMins: prefs.auto_lock_mins || 5,
+      });
+      setPinInput('');
+      setPrefs(updated.prefs);
+      onUpdateSession(updated);
+      onToast('رمز عبور محلی با SHA-256 ذخیره شد');
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handleRemovePin = async () => {
+    const updated = await invoke<StoredSession>('set_app_pin', { pin: null, autoLockMins: 0 });
+    setPrefs(updated.prefs);
+    onUpdateSession(updated);
+    onToast('قفل رمز عبور غیرفعال شد');
+  };
+
+  const handleRotateFingerprint = async () => {
+    const updated = await invoke<StoredSession>('rotate_device_fingerprint');
+    onUpdateSession(updated);
+    onToast('شناسه دستگاه تصادفی جدید ساخته شد');
+  };
+
+  const handleExportAudit = async () => {
+    const report = await invoke<string>('export_privacy_report');
+    await navigator.clipboard.writeText(report);
+    onToast('گزارش امنیتی JSON در کلیپ‌بورد کپی شد');
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
@@ -77,26 +145,29 @@ export function SettingsModal({
           </button>
           <button className={`settings-nav-btn ${tab === 'privacy' ? 'active' : ''}`} onClick={() => setTab('privacy')}>
             <ShieldCheck size={16} />
-            <span>حریم خصوصی</span>
+            <span>حریم خصوصی و امنیت</span>
           </button>
           <button className={`settings-nav-btn ${tab === 'behavior' ? 'active' : ''}`} onClick={() => setTab('behavior')}>
             <Bell size={16} />
-            <span>رفتار و صدا</span>
+            <span>رفتار گفتگوها</span>
           </button>
           <button className={`settings-nav-btn ${tab === 'account' ? 'active' : ''}`} onClick={() => setTab('account')}>
             <User size={16} />
             <span>حساب کاربری</span>
           </button>
+          <div style={{ marginTop: 'auto', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            نسخه ۰.۱.۰ • Cross-Platform
+          </div>
         </div>
 
         <div className="settings-body">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
             <div style={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Sliders size={17} color="var(--rubika-primary)" />
+              <Sliders size={17} color="var(--tg-accent)" />
               <span>
-                {tab === 'appearance' && 'ظاهر و شخصی‌سازی'}
-                {tab === 'privacy' && 'حریم خصوصی و کلیدها'}
-                {tab === 'behavior' && 'رفتار گفتگو و صدا'}
+                {tab === 'appearance' && 'ظاهر و شخصی‌سازی پیشرفته'}
+                {tab === 'privacy' && 'امنیت، قفل برنامه و حریم خصوصی'}
+                {tab === 'behavior' && 'رفتار گفتگو و ارسال'}
                 {tab === 'account' && 'حساب کاربری و نشست'}
               </span>
             </div>
@@ -110,29 +181,50 @@ export function SettingsModal({
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پوسته تاریک (Dark Mode)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>مناسب استفاده طولانی‌مدت در شب</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>محیط شب برای استفاده راحت‌تر</div>
                 </div>
-                <input type="checkbox" checked={theme === 'dark'} onChange={onToggleTheme} className="app-check" />
+                <input type="checkbox" checked={theme === 'dark'} onChange={onToggleTheme} className="rubika-check" />
               </div>
 
               <div className="setting-block">
-                <div className="setting-title">رنگ اصلی برنامه</div>
-                <div className="swatch-row">
+                <div className="setting-title">رنگ اصلی و انتخاب دلخواه</div>
+                <div className="swatch-row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
                   {ACCENTS.map((a) => (
                     <button
                       key={a.value}
-                      className={`swatch-btn ${prefs.accent_color === a.value ? 'active' : ''}`}
+                      className={`swatch-btn ${prefs.accent_color.toLowerCase() === a.value.toLowerCase() ? 'active' : ''}`}
                       style={{ background: a.value }}
                       onClick={() => void commitPrefs({ ...prefs, accent_color: a.value })}
                       title={a.name}
                     />
                   ))}
+                  <input
+                    type="color"
+                    value={prefs.accent_color}
+                    onChange={(e) => void commitPrefs({ ...prefs, accent_color: e.target.value })}
+                    style={{ width: 32, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                  />
                 </div>
               </div>
 
               <div className="setting-block">
-                <div className="setting-title">طرح پس‌زمینه گفتگو</div>
-                <div className="chip-grid">
+                <div className="setting-title">تم حباب‌های پیام</div>
+                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                  {BUBBLE_THEMES.map((b) => (
+                    <button
+                      key={b.id}
+                      className={`choice-chip ${prefs.bubble_theme === b.id ? 'active' : ''}`}
+                      onClick={() => void commitPrefs({ ...prefs, bubble_theme: b.id })}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-block">
+                <div className="setting-title">طرح پس‌زمینه و شدت نقش ({prefs.wallpaper_opacity}%)</div>
+                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 10 }}>
                   {WALLPAPERS.map((w) => (
                     <button
                       key={w.id}
@@ -143,6 +235,29 @@ export function SettingsModal({
                     </button>
                   ))}
                 </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={16}
+                  value={prefs.wallpaper_opacity}
+                  onChange={(e) => void commitPrefs({ ...prefs, wallpaper_opacity: Number(e.target.value) })}
+                  style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
+                />
+              </div>
+
+              <div className="setting-block">
+                <div className="setting-title">نوع قلم (Font Family)</div>
+                <div className="chip-grid">
+                  {FONTS.map((f) => (
+                    <button
+                      key={f.id}
+                      className={`choice-chip ${prefs.font_family === f.id ? 'active' : ''}`}
+                      onClick={() => void commitPrefs({ ...prefs, font_family: f.id })}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="setting-block">
@@ -150,22 +265,22 @@ export function SettingsModal({
                 <input
                   type="range"
                   min={12}
-                  max={18}
+                  max={19}
                   value={prefs.font_size}
                   onChange={(e) => void commitPrefs({ ...prefs, font_size: Number(e.target.value) })}
-                  style={{ width: '100%', accentColor: 'var(--rubika-primary)' }}
+                  style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
                 />
               </div>
 
               <div className="setting-block">
-                <div className="setting-title">گردی گوشه حباب‌ها ({prefs.bubble_radius}px)</div>
+                <div className="setting-title">گردی گوشه حباب پیام‌ها ({prefs.bubble_radius}px)</div>
                 <input
                   type="range"
-                  min={8}
-                  max={22}
+                  min={4}
+                  max={24}
                   value={prefs.bubble_radius}
                   onChange={(e) => void commitPrefs({ ...prefs, bubble_radius: Number(e.target.value) })}
-                  style={{ width: '100%', accentColor: 'var(--rubika-primary)' }}
+                  style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
                 />
               </div>
 
@@ -178,7 +293,46 @@ export function SettingsModal({
                   type="checkbox"
                   checked={prefs.compact_mode}
                   onChange={() => void commitPrefs({ ...prefs, compact_mode: !prefs.compact_mode })}
-                  className="app-check"
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>انیمیشن‌های اسپرینگ و حرکتی</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>حالت کاهش حرکت در صورت خاموش بودن</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.animations_enabled}
+                  onChange={() => void commitPrefs({ ...prefs, animations_enabled: !prefs.animations_enabled })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ابزارک سریع روی حباب پیام‌ها</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نمایش پاسخ و هدایت هنگام حرکت ماوس</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.show_hover_tools}
+                  onChange={() => void commitPrefs({ ...prefs, show_hover_tools: !prefs.show_hover_tools })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>نمایش شمارنده مسدودسازی در نوار عنوان</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نشانگر امنیتی بالای پنجره</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.show_titlebar_status}
+                  onChange={() => void commitPrefs({ ...prefs, show_titlebar_status: !prefs.show_titlebar_status })}
+                  className="rubika-check"
                 />
               </div>
             </div>
@@ -186,31 +340,122 @@ export function SettingsModal({
 
           {tab === 'privacy' && (
             <div className="settings-section">
+              <div className="setting-block">
+                <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <KeyRound size={15} color="var(--tg-accent)" />
+                  <span>قفل رمز عبور محلی ({session.has_pin ? 'فعال' : 'غیرفعال'})</span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                  <input
+                    type="password"
+                    className="rubika-input"
+                    style={{ marginBottom: 0, flex: 1 }}
+                    placeholder={session.has_pin ? 'رمز جدید برای تغییر...' : 'حداقل ۴ کاراکتر...'}
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                    dir="ltr"
+                  />
+                  <button type="button" className="btn-primary" style={{ width: 'auto', padding: '0 14px' }} onClick={() => void handleSavePin()}>
+                    ذخیره رمز
+                  </button>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>قفل خودکار پس از عدم فعالیت:</div>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    {[0, 1, 5, 15].map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        className={`choice-chip ${prefs.auto_lock_mins === mins ? 'active' : ''}`}
+                        style={{ padding: '4px 9px' }}
+                        onClick={() => void commitPrefs({ ...prefs, auto_lock_mins: mins })}
+                      >
+                        {mins === 0 ? 'خاموش' : `${mins} دقیقه`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {session.has_pin && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    <button type="button" className="btn-ghost" style={{ marginTop: 0 }} onClick={() => { onClose(); onLockNow(); }}>
+                      قفل فوری اکنون
+                    </button>
+                    <button type="button" className="btn-ghost" style={{ marginTop: 0, color: '#e53935' }} onClick={() => void handleRemovePin()}>
+                      حذف رمز عبور
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پرده حریم خصوصی (تار کردن سایدبار)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>جلوگیری از خوانده شدن پیام‌ها توسط اطرافیان</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.privacy_blur}
+                  onChange={() => void commitPrefs({ ...prefs, privacy_blur: !prefs.privacy_blur })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پاک‌سازی ردیاب لینک‌ها (UTM Guard)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>حذف پارامترهای ردیابی پیش از باز شدن لینک خارجی</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.guard_links}
+                  onChange={() => void commitPrefs({ ...prefs, guard_links: !prefs.guard_links })}
+                  className="rubika-check"
+                />
+              </div>
+
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت روح (Ghost Mode)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>مسدودسازی seenChats، sendTyping و setStatus</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>مسدودسازی متد seenChats و تیک خواندن</div>
                 </div>
-                <input type="checkbox" checked={privacy.ghost_mode} onChange={toggleGhost} className="app-check" />
+                <input type="checkbox" checked={privacy.ghost_mode} onChange={toggleGhost} className="rubika-check" />
               </div>
 
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حذف اثرانگشت سخت‌افزاری</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>عدم ارسال مدل و مشخصات سیستم واقعی</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حذف مشخصات دستگاه</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    هش فعلی: <span dir="ltr">{session.device_hash_hex.slice(0, 12)}...</span>
+                  </div>
                 </div>
-                <input type="checkbox" checked={privacy.strip_fingerprints} onChange={toggleFingerprints} className="app-check" />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button type="button" className="icon-btn" onClick={() => void handleRotateFingerprint()} title="ساخت شناسه تصادفی جدید">
+                    <RefreshCw size={15} />
+                  </button>
+                  <input type="checkbox" checked={privacy.strip_fingerprints} onChange={toggleFingerprints} className="rubika-check" />
+                </div>
               </div>
 
-              <button
-                className="btn-ghost"
-                onClick={() => {
-                  onClose();
-                  onOpenPrivacyDrawer();
-                }}
-              >
-                گزارش کامل سپر حریم خصوصی ({privacy.blocked_count} مسدودشده)
-              </button>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button
+                  className="btn-ghost"
+                  style={{ marginTop: 0 }}
+                  onClick={() => {
+                    onClose();
+                    onOpenPrivacyDrawer();
+                  }}
+                >
+                  گزارش زنده فایروال ({privacy.blocked_count})
+                </button>
+                <button
+                  className="btn-ghost"
+                  style={{ marginTop: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  onClick={() => void handleExportAudit()}
+                >
+                  <FileJson size={14} />
+                  <span>کپی ممیزی JSON</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -218,27 +463,27 @@ export function SettingsModal({
             <div className="settings-section">
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ارسال با کلید Enter</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>برای خط جدید Shift + Enter بزنید</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ارسال پیام با کلید Enter</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>خط جدید با Shift + Enter</div>
                 </div>
                 <input
                   type="checkbox"
                   checked={prefs.send_on_enter}
                   onChange={() => void commitPrefs({ ...prefs, send_on_enter: !prefs.send_on_enter })}
-                  className="app-check"
+                  className="rubika-check"
                 />
               </div>
 
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>صدای نرم ارسال پیام</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>پخش افکت کوتاه هنگام ارسال</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>افکت صوتی پیام</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>پخش صدای ملایم هنگام ارسال</div>
                 </div>
                 <input
                   type="checkbox"
                   checked={prefs.sound_enabled}
                   onChange={() => void commitPrefs({ ...prefs, sound_enabled: !prefs.sound_enabled })}
-                  className="app-check"
+                  className="rubika-check"
                 />
               </div>
             </div>
@@ -258,7 +503,7 @@ export function SettingsModal({
                 onClick={onLogout}
               >
                 <LogOut size={15} />
-                خروج و پاک‌سازی کلیدهای RSA و نشست محلی
+                خروج از حساب و پاک‌سازی نشست محلی
               </button>
             </div>
           )}

@@ -34,10 +34,13 @@ import {
 import { ChatInfoPanel } from './components/ChatInfoPanel';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { ForwardModal } from './components/ForwardModal';
+import { LinkGuardModal } from './components/LinkGuardModal';
+import { LockScreen } from './components/LockScreen';
 import { LoginView } from './components/LoginView';
 import { NavDrawer } from './components/NavDrawer';
 import { PrivacyDrawer } from './components/PrivacyDrawer';
 import { SettingsModal } from './components/SettingsModal';
+import { TitleBar } from './components/TitleBar';
 import type { ChatDialog, ChatMessage, PrivacySnapshot, StoredSession } from './types';
 
 const FOLDERS = [
@@ -76,7 +79,11 @@ function highlightPart(segment: string, query: string, keyPrefix: string): React
   return out.length > 0 ? out : segment;
 }
 
-function renderRichMessageText(text: string, query: string): ReactNode {
+function renderRichMessageText(
+  text: string,
+  query: string,
+  onOpenLink: (url: string) => void
+): ReactNode {
   const urlRx = /(https?:\/\/[^\s]+)/gi;
   return text.split(urlRx).map((part, i) => {
     if (/^https?:\/\//i.test(part)) {
@@ -84,10 +91,12 @@ function renderRichMessageText(text: string, query: string): ReactNode {
         <a
           key={`url-${i}`}
           href={part}
-          target="_blank"
-          rel="noreferrer"
           className="tg-msg-link"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onOpenLink(part);
+          }}
           onDoubleClick={(e) => e.stopPropagation()}
         >
           {highlightPart(part, query, `u${i}`)}
@@ -133,6 +142,8 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [loadingChat, setLoadingChat] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
   const [toast, setToast] = useState('');
 
   const scrollBoxRef = useRef<HTMLDivElement>(null);
@@ -171,12 +182,15 @@ export function App() {
     const t = s.theme === 'dark' ? 'dark' : 'light';
     setTheme(t);
     document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-bubble-theme', s.prefs?.bubble_theme || 'brand');
+    document.documentElement.setAttribute('data-font', s.prefs?.font_family || 'vazirmatn');
     const accent = s.prefs?.accent_color || '#1e88e5';
     document.documentElement.style.setProperty('--tg-accent', accent);
     document.documentElement.style.setProperty('--rubika-primary', accent);
     document.documentElement.style.setProperty('--rubika-deep', accent);
     document.documentElement.style.setProperty('--msg-font-size', `${s.prefs?.font_size || 14}px`);
     document.documentElement.style.setProperty('--bubble-radius', `${s.prefs?.bubble_radius || 16}px`);
+    document.documentElement.style.setProperty('--wp-opacity', String((s.prefs?.wallpaper_opacity ?? 7) / 100));
   };
 
   useEffect(() => {
@@ -188,6 +202,7 @@ export function App() {
       setSession(s);
       setPrivacy(p);
       applyPrefs(s);
+      if (s.has_pin) setLocked(true);
       if (s.mode) {
         const list = await invoke<ChatDialog[]>('get_dialogs');
         setDialogs(list);
@@ -199,6 +214,24 @@ export function App() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!session?.has_pin || !session.prefs?.auto_lock_mins || session.prefs.auto_lock_mins <= 0 || locked) return;
+    let timer = setTimeout(() => setLocked(true), session.prefs.auto_lock_mins * 60_000);
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setLocked(true), session.prefs.auto_lock_mins * 60_000);
+    };
+    window.addEventListener('mousemove', reset);
+    window.addEventListener('keydown', reset);
+    window.addEventListener('mousedown', reset);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('mousemove', reset);
+      window.removeEventListener('keydown', reset);
+      window.removeEventListener('mousedown', reset);
+    };
+  }, [session?.has_pin, session?.prefs?.auto_lock_mins, locked]);
 
   useEffect(() => {
     if (!isRecording) {
@@ -543,22 +576,79 @@ export function App() {
     await invoke('wipe_local_data');
     setSession(await invoke<StoredSession>('get_session_info'));
     setDialogs([]);
+    setLocked(false);
     setShowPrivacy(false);
     setShowSettings(false);
     setShowNavDrawer(false);
   };
 
+  const togglePrivacyBlur = async () => {
+    if (!session) return;
+    const nextPrefs = { ...session.prefs, privacy_blur: !session.prefs.privacy_blur };
+    const updated = await invoke<StoredSession>('save_preferences', { prefs: nextPrefs });
+    setSession(updated);
+    applyPrefs(updated);
+  };
+
+  const handleQuickLock = () => {
+    if (session?.has_pin) {
+      setLocked(true);
+    } else {
+      showToast('برای قفل فوری، ابتدا در تنظیمات → حریم خصوصی یک رمز عبور تنظیم کنید');
+      if (session?.mode) setShowSettings(true);
+    }
+  };
+
+  const handleOpenExternalLink = (url: string) => {
+    if (session?.prefs?.guard_links ?? true) setPendingUrl(url);
+    else window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const prefs = session?.prefs;
+  const animClass = prefs && prefs.animations_enabled === false ? 'no-anim' : '';
+  const hoverClass = prefs && prefs.show_hover_tools === false ? 'hide-hover-tools' : '';
+  const blurClass = prefs?.privacy_blur ? 'privacy-veil' : '';
+
   if (!session || !session.mode) {
-    return <LoginView onAuthenticated={handleAuthenticated} />;
+    return (
+      <div className={`app-frame ${animClass}`}>
+        <TitleBar
+          title="روبیکا دسکتاپ — Rubika Client"
+          blockedCount={privacy?.blocked_count}
+          showStatus={prefs?.show_titlebar_status ?? true}
+          privacyBlur={Boolean(prefs?.privacy_blur)}
+          hasPin={Boolean(session?.has_pin)}
+          onTogglePrivacyBlur={() => void togglePrivacyBlur()}
+          onQuickLock={handleQuickLock}
+        />
+        <div className="app-viewport">
+          <LoginView onAuthenticated={handleAuthenticated} />
+        </div>
+        {locked && (
+          <LockScreen appName="روبیکا" onUnlocked={() => setLocked(false)} onPanicWipe={() => void handleLogout()} />
+        )}
+        {toast && <div className="toast-banner">{toast}</div>}
+      </div>
+    );
   }
 
   const wallpaperClass = `wallpaper-${session.prefs?.wallpaper || 'clean'}`;
 
   return (
-    <div
-      className={`tg-shell ${session.prefs?.compact_mode ? 'compact' : ''}`}
-      onClick={() => setContextMenu(null)}
-    >
+    <div className={`app-frame ${animClass} ${hoverClass} ${blurClass}`}>
+      <TitleBar
+        title="روبیکا دسکتاپ — Rubika Client"
+        blockedCount={privacy?.blocked_count}
+        showStatus={session.prefs?.show_titlebar_status ?? true}
+        privacyBlur={Boolean(session.prefs?.privacy_blur)}
+        hasPin={Boolean(session.has_pin)}
+        onTogglePrivacyBlur={() => void togglePrivacyBlur()}
+        onQuickLock={handleQuickLock}
+      />
+      <div
+        className={`tg-shell app-viewport ${session.prefs?.compact_mode ? 'compact' : ''}`}
+        onClick={() => setContextMenu(null)}
+      >
       <aside className="tg-sidebar">
         <div className="tg-sidebar-head">
           <button className="icon-btn" onClick={() => setShowNavDrawer(true)} title="منو">
@@ -926,7 +1016,9 @@ export function App() {
                             <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{voiceMatch[1]}</span>
                           </div>
                         ) : (
-                          <div className="tg-msg-text">{renderRichMessageText(displayBody, chatSearchQuery)}</div>
+                          <div className="tg-msg-text">
+                            {renderRichMessageText(displayBody, chatSearchQuery, handleOpenExternalLink)}
+                          </div>
                         )}
 
                         <div className="tg-msg-meta">
@@ -1242,11 +1334,22 @@ export function App() {
           }}
           onUpdatePrivacy={setPrivacy}
           onOpenPrivacyDrawer={() => setShowPrivacy(true)}
+          onLockNow={() => setLocked(true)}
+          onToast={showToast}
           onLogout={handleLogout}
         />
       )}
 
+      {pendingUrl && (
+        <LinkGuardModal rawUrl={pendingUrl} onClose={() => setPendingUrl(null)} onToast={showToast} />
+      )}
+
+      {locked && (
+        <LockScreen appName="روبیکا" onUnlocked={() => setLocked(false)} onPanicWipe={() => void handleLogout()} />
+      )}
+
       {toast && <div className="toast-banner">{toast}</div>}
+      </div>
     </div>
   );
 }

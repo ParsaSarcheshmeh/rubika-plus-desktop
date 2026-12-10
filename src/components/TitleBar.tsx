@@ -1,0 +1,113 @@
+import { useEffect, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import appIcon from '../assets/app-icon.png';
+
+interface Props {
+  title: string;
+  blockedCount?: number;
+  showStatus?: boolean;
+  privacyBlur: boolean;
+  hasPin: boolean;
+  onTogglePrivacyBlur: () => void;
+  onQuickLock: () => void;
+}
+
+export function TitleBar({
+  title,
+  blockedCount,
+  showStatus = true,
+  privacyBlur,
+  hasPin,
+  onTogglePrivacyBlur,
+  onQuickLock,
+}: Props) {
+  const [maximized, setMaximized] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    const win = getCurrentWindow();
+    void win.isMaximized().then(setMaximized).catch(() => {});
+    void win
+      .onResized(async () => {
+        try {
+          setMaximized(await win.isMaximized());
+        } catch {
+          // ignore
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  return (
+    <header className="win-titlebar" dir="ltr">
+      <div className="win-titlebar-left" data-tauri-drag-region>
+        <img src={appIcon} alt={title} className="win-titlebar-icon" />
+        <span className="win-titlebar-name">{title}</span>
+        {showStatus && typeof blockedCount === 'number' && (
+          <span className="win-titlebar-pill" title="تعداد ردیاب‌های مسدودشده">
+            <ShieldCheck size={12} />
+            <span>{blockedCount} blocked</span>
+          </span>
+        )}
+      </div>
+
+      <div className="win-titlebar-drag" data-tauri-drag-region onDoubleClick={() => void getCurrentWindow().toggleMaximize()} />
+
+      <div className="win-titlebar-tools">
+        <button
+          type="button"
+          className={`win-tool-btn ${privacyBlur ? 'active' : ''}`}
+          onClick={onTogglePrivacyBlur}
+          title={privacyBlur ? 'حذف تار کردن حریم خصوصی' : 'پرده حریم خصوصی (تار کردن گفتگوها)'}
+        >
+          {privacyBlur ? <EyeOff size={14} /> : <Eye size={14} />}
+        </button>
+        <button
+          type="button"
+          className={`win-tool-btn ${hasPin ? 'armed' : ''}`}
+          onClick={onQuickLock}
+          title={hasPin ? 'قفل فوری برنامه' : 'تنظیم رمز عبور در بخش تنظیمات'}
+        >
+          <Lock size={13} />
+        </button>
+      </div>
+
+      <div className="win-caption-group">
+        <button type="button" className="win-caption-btn" onClick={() => void getCurrentWindow().minimize()} aria-label="Minimize" title="Minimize">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M0.5 5H9.5" stroke="currentColor" strokeWidth="1.15" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="win-caption-btn"
+          onClick={() => void getCurrentWindow().toggleMaximize()}
+          aria-label={maximized ? 'Restore' : 'Maximize'}
+          title={maximized ? 'Restore' : 'Maximize'}
+        >
+          {maximized ? (
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <path d="M2.5 2.5V0.9H9.1V7.5H7.5M0.9 2.5H7.5V9.1H0.9Z" fill="none" stroke="currentColor" strokeWidth="1.05" />
+            </svg>
+          ) : (
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <rect x="0.8" y="0.8" width="8.4" height="8.4" rx="1" fill="none" stroke="currentColor" strokeWidth="1.1" />
+            </svg>
+          )}
+        </button>
+        <button type="button" className="win-caption-btn close" onClick={() => void getCurrentWindow().close()} aria-label="Close" title="Close">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M1.2 1.2L8.8 8.8M8.8 1.2L1.2 8.8" stroke="currentColor" strokeWidth="1.2" />
+          </svg>
+        </button>
+      </div>
+    </header>
+  );
+}
