@@ -891,13 +891,19 @@ body,
   flex: 1;
   overflow-y: auto;
   padding: 14px 16px 12px;
+  overflow-anchor: auto;
 }
 
 .tg-messages-col {
   max-width: 760px;
+  min-height: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+}
+
+.tg-messages-spacer {
+  flex: 1 1 auto;
 }
 
 .tg-date-pill {
@@ -934,17 +940,40 @@ body,
 .tg-msg-row.outgoing {
   align-self: flex-start;
   flex-direction: row;
+}
+
+.tg-msg-row.outgoing.is-new {
   animation: tgMsgOut 0.19s var(--tg-spring) both;
 }
 
 .tg-msg-row.incoming {
   align-self: flex-end;
   flex-direction: row-reverse;
+}
+
+.tg-msg-row.incoming.is-new {
   animation: tgMsgIn 0.19s var(--tg-spring) both;
 }
 
 .tg-msg-row.tg-flash {
   animation: tgTargetFlash 1.2s ease;
+}
+
+.tg-msg-link {
+  color: var(--tg-accent);
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.tg-search-hit {
+  background: #ffe082;
+  color: #131c2b;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+.tg-status-pending {
+  color: var(--text-muted);
 }
 
 .tg-bubble {

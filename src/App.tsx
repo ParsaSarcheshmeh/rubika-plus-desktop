@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   ArrowDown,
@@ -7,6 +7,8 @@ import {
   Bookmark,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   Film,
   Forward,
   LayoutGrid,
@@ -52,6 +54,50 @@ const EMOJI_GROUPS: { label: string; emojis: string[] }[] = [
   { label: 'احساس', emojis: ['🤔', '😎', '🥳', '🫡', '🤝', '👍', '👌', '💯', '🚀', '📌'] },
 ];
 
+function highlightPart(segment: string, query: string, keyPrefix: string): ReactNode {
+  if (!query.trim()) return segment;
+  const q = query.trim();
+  const lowerSeg = segment.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  let idx = lowerSeg.indexOf(lowerQ, cursor);
+  while (idx !== -1) {
+    if (idx > cursor) out.push(segment.slice(cursor, idx));
+    out.push(
+      <mark key={`${keyPrefix}-${idx}`} className="tg-search-hit">
+        {segment.slice(idx, idx + q.length)}
+      </mark>
+    );
+    cursor = idx + q.length;
+    idx = lowerSeg.indexOf(lowerQ, cursor);
+  }
+  if (cursor < segment.length) out.push(segment.slice(cursor));
+  return out.length > 0 ? out : segment;
+}
+
+function renderRichMessageText(text: string, query: string): ReactNode {
+  const urlRx = /(https?:\/\/[^\s]+)/gi;
+  return text.split(urlRx).map((part, i) => {
+    if (/^https?:\/\//i.test(part)) {
+      return (
+        <a
+          key={`url-${i}`}
+          href={part}
+          target="_blank"
+          rel="noreferrer"
+          className="tg-msg-link"
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          {highlightPart(part, query, `u${i}`)}
+        </a>
+      );
+    }
+    return <span key={`txt-${i}`}>{highlightPart(part, query, `t${i}`)}</span>;
+  });
+}
+
 export function App() {
   const [session, setSession] = useState<StoredSession | null>(null);
   const [dialogs, setDialogs] = useState<ChatDialog[]>([]);
@@ -61,11 +107,13 @@ export function App() {
   const [search, setSearch] = useState('');
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [searchHitIndex, setSearchHitIndex] = useState(0);
 
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [replyToMsg, setReplyToMsg] = useState<ChatMessage | null>(null);
   const [editingMsg, setEditingMsg] = useState<ChatMessage | null>(null);
   const [editedIds, setEditedIds] = useState<Record<string, boolean>>({});
+  const [newMsgIds, setNewMsgIds] = useState<Record<string, boolean>>({});
   const [isRecording, setIsRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
@@ -83,15 +131,36 @@ export function App() {
   const [showEmojis, setShowEmojis] = useState(false);
   const [forwardMsg, setForwardMsg] = useState<ChatMessage | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
+  const [loadingChat, setLoadingChat] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [toast, setToast] = useState('');
 
-  const endRef = useRef<HTMLDivElement>(null);
+  const scrollBoxRef = useRef<HTMLDivElement>(null);
+  const messagesColRef = useRef<HTMLDivElement>(null);
+  const isAtBottomRef = useRef<boolean>(true);
+  const forceBottomUntilRef = useRef<number>(Date.now() + 1800);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const activeIdRef = useRef('');
 
   activeIdRef.current = activeId;
+
+  const snapToBottom = useCallback((smooth = false) => {
+    const box = scrollBoxRef.current;
+    if (!box) return;
+    if (smooth) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    else box.scrollTop = box.scrollHeight;
+  }, []);
+
+  const lockBottomWindow = useCallback(
+    (ms = 1600) => {
+      isAtBottomRef.current = true;
+      forceBottomUntilRef.current = Date.now() + ms;
+      setShowScrollBottom(false);
+      snapToBottom(false);
+    },
+    [snapToBottom]
+  );
 
   const showToast = useCallback((m: string) => {
     setToast(m);
@@ -122,7 +191,11 @@ export function App() {
       if (s.mode) {
         const list = await invoke<ChatDialog[]>('get_dialogs');
         setDialogs(list);
-        if (list.length > 0) setActiveId(list[0].id);
+        if (list.length > 0) {
+          setActiveId(list[0].id);
+          isAtBottomRef.current = true;
+          forceBottomUntilRef.current = Date.now() + 2000;
+        }
       }
     })();
   }, []);
@@ -199,33 +272,61 @@ export function App() {
     }
   };
 
-  const visibleMessages = useMemo(() => {
-    if (!activeChat) return [];
-    if (!chatSearchQuery.trim()) return activeChat.messages;
+  const messages = activeChat?.messages ?? [];
+
+  const searchMatches = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
-    return activeChat.messages.filter((m) => m.text.toLowerCase().includes(q));
-  }, [activeChat, chatSearchQuery]);
+    if (!q) return [];
+    return messages.filter((m) => m.text.toLowerCase().includes(q)).map((m) => m.id);
+  }, [messages, chatSearchQuery]);
 
   const pinnedMessage = useMemo(() => {
-    if (!activeChat || activeChat.messages.length === 0) return null;
+    if (!activeChat || messages.length === 0) return null;
     const customId = pinnedMsgByChat[activeChat.id];
     if (customId === '__NONE__') return null;
-    if (customId) return activeChat.messages.find((m) => m.id === customId) ?? null;
-    return activeChat.category === 'channel' || activeChat.category === 'group' ? activeChat.messages[0] : null;
-  }, [activeChat, pinnedMsgByChat]);
+    if (customId) return messages.find((m) => m.id === customId) ?? null;
+    return activeChat.category === 'channel' || activeChat.category === 'group' ? messages[0] : null;
+  }, [activeChat, messages, pinnedMsgByChat]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [activeChat?.id, activeChat?.messages.length]);
-
-  const jumpToMessage = (msgId: string) => {
+  const jumpToMessage = useCallback((msgId: string) => {
     const el = document.getElementById(`msg-${msgId}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setFlashedMsgId(msgId);
       setTimeout(() => setFlashedMsgId((prev) => (prev === msgId ? null : prev)), 1300);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (searchMatches.length > 0) {
+      const lastIdx = searchMatches.length - 1;
+      setSearchHitIndex(lastIdx);
+      jumpToMessage(searchMatches[lastIdx]);
+    } else {
+      setSearchHitIndex(0);
+    }
+  }, [searchMatches, jumpToMessage]);
+
+  useLayoutEffect(() => {
+    if (!activeChat?.id || section !== 'messenger') return;
+    if (isAtBottomRef.current || Date.now() < forceBottomUntilRef.current) {
+      snapToBottom(false);
+      const raf = requestAnimationFrame(() => {
+        if (isAtBottomRef.current || Date.now() < forceBottomUntilRef.current) snapToBottom(false);
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [activeChat?.id, loadingChat, messages.length, section, snapToBottom]);
+
+  useEffect(() => {
+    const col = messagesColRef.current;
+    if (!col || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      if (isAtBottomRef.current || Date.now() < forceBottomUntilRef.current) snapToBottom(false);
+    });
+    ro.observe(col);
+    return () => ro.disconnect();
+  }, [activeChat?.id, section, snapToBottom]);
 
   const selectChat = async (id: string) => {
     setSection('messenger');
@@ -236,13 +337,20 @@ export function App() {
     setEditingMsg(null);
     setShowEmojis(false);
     setIsRecording(false);
+    lockBottomWindow(2000);
     setDialogs((prev) => prev.map((x) => (x.id === id ? { ...x, unread: 0 } : x)));
     if (session?.mode === 'user') {
+      setLoadingChat(true);
       try {
         const msgs = await invoke<ChatMessage[]>('get_chat_messages', { chatId: id });
         setDialogs((prev) => prev.map((x) => (x.id === id ? { ...x, messages: msgs } : x)));
       } catch (e) {
         showToast(String(e));
+      } finally {
+        setLoadingChat(false);
+        setTimeout(() => {
+          if (isAtBottomRef.current || Date.now() < forceBottomUntilRef.current) snapToBottom(false);
+        }, 20);
       }
     }
     setTimeout(() => composerRef.current?.focus(), 60);
@@ -300,27 +408,58 @@ export function App() {
       return;
     }
 
+    const targetChatId = activeChat.id;
+    const tempId = `tmp-${Date.now()}`;
+    const replySnippet = replyToMsg ? `${replyToMsg.sender}: ${replyToMsg.text.slice(0, 56)}` : null;
+    const nowTime = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+    const optimisticMsg: ChatMessage = {
+      id: tempId,
+      sender: 'شما',
+      text: trimmed,
+      time: nowTime,
+      outgoing: true,
+      status: 'sending',
+      reply_to: replySnippet,
+      reactions: [],
+    };
+
     setCurrentDraft('');
     if (composerRef.current) composerRef.current.style.height = 'auto';
     setShowEmojis(false);
-    const replySnippet = replyToMsg ? `${replyToMsg.sender}: ${replyToMsg.text.slice(0, 56)}` : null;
     setReplyToMsg(null);
+    setNewMsgIds((prev) => ({ ...prev, [tempId]: true }));
+    lockBottomWindow(1200);
+
+    setDialogs((prev) =>
+      prev.map((d) =>
+        d.id === targetChatId
+          ? { ...d, last_message: trimmed, last_time: nowTime, messages: [...d.messages, optimisticMsg] }
+          : d
+      )
+    );
 
     try {
       const msg = await invoke<ChatMessage>('send_chat_message', {
-        chatId: activeChat.id,
+        chatId: targetChatId,
         text: trimmed,
         replyTo: replySnippet,
       });
       setDialogs((prev) =>
         prev.map((d) =>
-          d.id === activeChat.id
-            ? { ...d, last_message: msg.text, last_time: msg.time, messages: [...d.messages, msg] }
+          d.id === targetChatId
+            ? { ...d, last_message: msg.text, last_time: msg.time, messages: d.messages.map((m) => (m.id === tempId ? msg : m)) }
             : d
         )
       );
       setPrivacy(await invoke<PrivacySnapshot>('get_privacy_snapshot'));
     } catch (err) {
+      setDialogs((prev) =>
+        prev.map((d) =>
+          d.id === targetChatId ? { ...d, messages: d.messages.filter((m) => m.id !== tempId) } : d
+        )
+      );
+      setDrafts((prev) => ({ ...prev, [targetChatId]: trimmed }));
       showToast(String(err));
     }
   };
@@ -330,12 +469,14 @@ export function App() {
     const dur = Math.max(1, recordSecs);
     setIsRecording(false);
     const label = `🎤 پیام صوتی (${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')})`;
+    lockBottomWindow(1200);
     try {
       const msg = await invoke<ChatMessage>('send_chat_message', {
         chatId: activeChat.id,
         text: label,
         replyTo: null,
       });
+      setNewMsgIds((prev) => ({ ...prev, [msg.id]: true }));
       setDialogs((prev) =>
         prev.map((d) =>
           d.id === activeChat.id
@@ -445,7 +586,6 @@ export function App() {
           </button>
         </div>
 
-        {/* Clean Rubika SuperApp Pill Strip */}
         <div className="rubika-mode-bar">
           <button className={`mode-pill ${section === 'messenger' ? 'active' : ''}`} onClick={() => setSection('messenger')}>
             <MessageSquare size={13} />
@@ -511,7 +651,12 @@ export function App() {
                       {isMuted && <BellOff size={12} className="tg-muted-icon" />}
                     </span>
                     <span className="tg-dialog-time-wrap">
-                      {lastMsg?.outgoing && <CheckCheck size={13} className="tg-row-tick" />}
+                      {lastMsg?.outgoing &&
+                        (lastMsg.status === 'sending' ? (
+                          <Check size={13} className="tg-row-tick" />
+                        ) : (
+                          <CheckCheck size={13} className="tg-row-tick" />
+                        ))}
                       <span className="tg-dialog-time">{d.last_time}</span>
                     </span>
                   </div>
@@ -632,8 +777,47 @@ export function App() {
                   placeholder="جستجو در پیام‌های این گفتگو..."
                   value={chatSearchQuery}
                   onChange={(e) => setChatSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && searchMatches.length > 0) {
+                      e.preventDefault();
+                      const nextIdx = (searchHitIndex - 1 + searchMatches.length) % searchMatches.length;
+                      setSearchHitIndex(nextIdx);
+                      jumpToMessage(searchMatches[nextIdx]);
+                    }
+                  }}
                   autoFocus
                 />
+                {chatSearchQuery && (
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                    {searchMatches.length > 0 ? `${searchHitIndex + 1} از ${searchMatches.length}` : '۰ مورد'}
+                  </span>
+                )}
+                {searchMatches.length > 1 && (
+                  <>
+                    <button
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      onClick={() => {
+                        const nextIdx = (searchHitIndex - 1 + searchMatches.length) % searchMatches.length;
+                        setSearchHitIndex(nextIdx);
+                        jumpToMessage(searchMatches[nextIdx]);
+                      }}
+                    >
+                      <ChevronUp size={15} />
+                    </button>
+                    <button
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      onClick={() => {
+                        const nextIdx = (searchHitIndex + 1) % searchMatches.length;
+                        setSearchHitIndex(nextIdx);
+                        jumpToMessage(searchMatches[nextIdx]);
+                      }}
+                    >
+                      <ChevronDown size={15} />
+                    </button>
+                  </>
+                )}
                 <button
                   className="icon-btn"
                   style={{ width: 28, height: 28 }}
@@ -648,18 +832,22 @@ export function App() {
             )}
 
             <div
+              ref={scrollBoxRef}
               className="tg-messages-scroll"
               onScroll={(e) => {
                 const el = e.currentTarget;
-                setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 200);
+                const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                isAtBottomRef.current = distFromBottom < 48;
+                setShowScrollBottom(distFromBottom > 180);
               }}
             >
-              <div className="tg-messages-col">
-                <div className="tg-date-pill">امروز</div>
+              <div ref={messagesColRef} className="tg-messages-col">
+                <div className="tg-messages-spacer" />
+                {messages.length > 0 && <div className="tg-date-pill">تاریخچه گفتگو</div>}
 
-                {visibleMessages.map((m, idx) => {
-                  const prev = idx > 0 ? visibleMessages[idx - 1] : null;
-                  const next = idx < visibleMessages.length - 1 ? visibleMessages[idx + 1] : null;
+                {messages.map((m, idx) => {
+                  const prev = idx > 0 ? messages[idx - 1] : null;
+                  const next = idx < messages.length - 1 ? messages[idx + 1] : null;
                   const isFirstInGroup = !prev || prev.outgoing !== m.outgoing || prev.sender !== m.sender;
                   const isLastInGroup = !next || next.outgoing !== m.outgoing || next.sender !== m.sender;
                   const isForwarded = m.text.startsWith('↪ هدایت‌شده از ');
@@ -668,6 +856,7 @@ export function App() {
                   const voiceMatch = displayBody.match(/^🎤 پیام صوتی \((.+)\)$/);
                   const isPlaying = playingVoiceId === m.id;
                   const isPinnedThis = pinnedMessage?.id === m.id;
+                  const isNewMsg = Boolean(newMsgIds[m.id]);
 
                   return (
                     <div
@@ -675,7 +864,9 @@ export function App() {
                       key={m.id}
                       className={`tg-msg-row ${m.outgoing ? 'outgoing' : 'incoming'} ${
                         isFirstInGroup ? 'group-start' : 'group-mid'
-                      } ${isLastInGroup ? 'group-end' : ''} ${flashedMsgId === m.id ? 'tg-flash' : ''}`}
+                      } ${isLastInGroup ? 'group-end' : ''} ${isNewMsg ? 'is-new' : ''} ${
+                        flashedMsgId === m.id ? 'tg-flash' : ''
+                      }`}
                       onDoubleClick={() => {
                         setEditingMsg(null);
                         setReplyToMsg(m);
@@ -702,7 +893,7 @@ export function App() {
                           <div
                             className="tg-reply-quote"
                             onClick={() => {
-                              const match = visibleMessages.find(
+                              const match = messages.find(
                                 (cand) => cand.id !== m.id && cand.text && m.reply_to?.includes(cand.text.slice(0, 18))
                               );
                               if (match) jumpToMessage(match.id);
@@ -735,7 +926,7 @@ export function App() {
                             <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{voiceMatch[1]}</span>
                           </div>
                         ) : (
-                          <div className="tg-msg-text">{displayBody}</div>
+                          <div className="tg-msg-text">{renderRichMessageText(displayBody, chatSearchQuery)}</div>
                         )}
 
                         <div className="tg-msg-meta">
@@ -756,7 +947,12 @@ export function App() {
                           <span className="tg-msg-time">
                             {editedIds[m.id] && <span className="tg-edited-tag">ویرایش‌شده</span>}
                             <span>{m.time}</span>
-                            {m.outgoing && <CheckCheck size={14} className="tg-status-tick" />}
+                            {m.outgoing &&
+                              (m.status === 'sending' ? (
+                                <Check size={14} className="tg-status-pending" />
+                              ) : (
+                                <CheckCheck size={14} className="tg-status-tick" />
+                              ))}
                           </span>
                         </div>
 
@@ -803,12 +999,18 @@ export function App() {
                     </div>
                   );
                 })}
-                <div ref={endRef} />
               </div>
             </div>
 
             {showScrollBottom && (
-              <button className="tg-scroll-bottom" onClick={() => endRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+              <button
+                className="tg-scroll-bottom"
+                onClick={() => {
+                  isAtBottomRef.current = true;
+                  setShowScrollBottom(false);
+                  snapToBottom(true);
+                }}
+              >
                 <ArrowDown size={19} />
               </button>
             )}
