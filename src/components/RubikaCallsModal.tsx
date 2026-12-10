@@ -108,6 +108,7 @@ export function RubikaCallsModal({
               </button>
             </div>
             <form
+              className="call-join-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 const target = liveUrlInput.trim() || 'https://web.rubika.ir';
@@ -115,15 +116,12 @@ export function RubikaCallsModal({
                   .then(() => onToast('پنجره پخش زنده روبیکا باز شد'))
                   .catch((err) => onToast(String(err)));
               }}
-              style={{ display: 'flex', gap: 8, marginTop: 4 }}
             >
               <input
-                className="modal-input"
                 dir="ltr"
                 value={liveUrlInput}
                 onChange={(e) => setLiveUrlInput(e.target.value)}
                 placeholder="https://web.rubika.ir/... (لینک تماس یا پخش زنده)"
-                style={{ flex: 1 }}
               />
               <button className="call-mini-btn primary" type="submit">
                 <ExternalLink size={14} /> باز کردن
