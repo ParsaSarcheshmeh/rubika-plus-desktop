@@ -596,6 +596,59 @@ impl NativeCore {
         guard.clone()
     }
 
+    pub fn save_personal_note(&self, text: &str) -> CoreSnapshot {
+        let trimmed = text.trim();
+        let mut guard = self.lock_state();
+        if trimmed.is_empty() {
+            return guard.clone();
+        }
+        let now = Local::now().format("%H:%M").to_string();
+        let msg = Message {
+            id: format!("saved-{}", chrono::Utc::now().timestamp_millis()),
+            sender: "پیام‌های ذخیره‌شده".into(),
+            text: trimmed.to_string(),
+            time: now.clone(),
+            outgoing: true,
+            read: true,
+            reply_to: None,
+            reactions: vec![],
+            bookmarked: true,
+            edited_previous: None,
+            views: None,
+        };
+        if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == "saved") {
+            d.last_message = msg.text.clone();
+            d.last_time = now;
+            d.messages.push(msg);
+        } else {
+            guard.dialogs.insert(
+                0,
+                Dialog {
+                    id: "saved".into(),
+                    title: "پیام‌های ذخیره‌شده".into(),
+                    subtitle: "یادداشت‌ها و پیام‌های نشان‌شده شما".into(),
+                    category: "private".into(),
+                    handle: "@saved_messages".into(),
+                    avatar_initials: "★".into(),
+                    avatar_hex: "#0EA5E9".into(),
+                    last_message: msg.text.clone(),
+                    last_time: now,
+                    unread: 0,
+                    pinned: true,
+                    favorite: true,
+                    muted: false,
+                    verified: true,
+                    online: true,
+                    local_note: "فضای امن ذخیره پیام‌ها و یادداشت‌های شخصی".into(),
+                    messages: vec![msg],
+                    deleted_archive: vec![],
+                },
+            );
+        }
+        self.persist(&guard);
+        guard.clone()
+    }
+
     pub fn mark_chat_read(&self, chat_id: &str) -> CoreSnapshot {
         let mut guard = self.lock_state();
         if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
@@ -1083,6 +1136,16 @@ mod android_jni {
     ) -> jstring {
         let pw = from_jstring(&mut env, password);
         jni_safe(&env, || NativeCore::global().auth_verify_password(&pw))
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeSaveNote(
+        mut env: JNIEnv,
+        _cls: JClass,
+        text: JString,
+    ) -> jstring {
+        let txt = from_jstring(&mut env, text);
+        jni_safe(&env, || NativeCore::global().save_personal_note(&txt))
     }
 }
 

@@ -57,6 +57,11 @@ enum Msg {
     ClearReply,
     ToggleReaction(String, String),
     ToggleBookmark(String),
+    ToggleBookmarkInChat(String, String),
+    JumpToChat(String),
+    SavedNoteChanged(String),
+    SavePersonalNote,
+    DismissToast,
     SetFolder(Folder),
     SetPanel(PanelMode),
     ToggleDecoy,
@@ -278,6 +283,7 @@ struct App {
     decoy_mode: bool,
     show_vault: bool,
     toast: String,
+    saved_note_draft: String,
     auth_phone: String,
     auth_otp: String,
     auth_password: String,
@@ -301,6 +307,7 @@ impl App {
                 decoy_mode: false,
                 show_vault: false,
                 toast: String::new(),
+                saved_note_draft: String::new(),
                 auth_phone,
                 auth_otp: String::new(),
                 auth_password: String::new(),
@@ -354,6 +361,25 @@ impl App {
                 self.snap = core.toggle_bookmark(&self.active_chat_id, &msg_id);
                 self.toast = "وضعیت نشانک محلی بروزرسانی شد".into();
             }
+            Msg::ToggleBookmarkInChat(chat_id, msg_id) => {
+                self.snap = core.toggle_bookmark(&chat_id, &msg_id);
+                self.toast = "نشانک پیام حذف شد".into();
+            }
+            Msg::JumpToChat(chat_id) => {
+                self.active_chat_id = chat_id.clone();
+                self.snap = core.mark_chat_read(&chat_id);
+                self.panel = PanelMode::Chats;
+            }
+            Msg::SavedNoteChanged(v) => self.saved_note_draft = v,
+            Msg::SavePersonalNote => {
+                let txt = self.saved_note_draft.trim().to_string();
+                if !txt.is_empty() {
+                    self.snap = core.save_personal_note(&txt);
+                    self.saved_note_draft.clear();
+                    self.toast = "در پیام‌های ذخیره‌شده ثبت شد ★".into();
+                }
+            }
+            Msg::DismissToast => self.toast.clear(),
             Msg::SetFolder(f) => self.folder = f,
             Msg::SetPanel(p) => self.panel = p,
             Msg::ToggleDecoy => self.decoy_mode = !self.decoy_mode,
@@ -521,13 +547,41 @@ impl App {
             PanelMode::Customize => self.view_customize_studio(pal),
         };
 
-        container(
-            row![rail, sidebar, main_stage]
-                .spacing(8)
-                .padding(8)
+        let mut root_col = Column::new()
+            .spacing(6)
+            .padding(8)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .push(
+                row![rail, sidebar, main_stage]
+                    .spacing(8)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            );
+
+        if !self.toast.is_empty() {
+            root_col = root_col.push(
+                container(
+                    row![
+                        text(self.toast.clone()).size(12).color(pal.text),
+                        horizontal_space(),
+                        button(text("✕").size(11).color(pal.text_sub))
+                            .on_press(Msg::DismissToast)
+                            .padding([2, 8]),
+                    ]
+                    .align_y(Alignment::Center),
+                )
+                .padding([8, 14])
                 .width(Length::Fill)
-                .height(Length::Fill),
-        )
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(pal.accent_soft)),
+                    border: Border { color: pal.accent, width: 1.0, radius: 10.0.into() },
+                    ..Default::default()
+                }),
+            );
+        }
+
+        container(root_col)
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| container::Style {
@@ -571,10 +625,11 @@ impl App {
                 nav_btn("امنیت", self.panel == PanelMode::Privacy, Msg::SetPanel(PanelMode::Privacy)),
                 nav_btn("ظاهر", self.panel == PanelMode::Customize, Msg::SetPanel(PanelMode::Customize)),
                 vertical_space(),
-                container(text(format!("🛡 {}", self.snap.privacy.blocked_count)).size(11).color(pal.accent))
-                    .center_x(Length::Fill)
+                button(text(format!("🛡 {}", self.snap.privacy.blocked_count)).size(11).color(pal.accent))
+                    .on_press(Msg::SetPanel(PanelMode::Privacy))
+                    .width(Length::Fill)
                     .padding([6, 4])
-                    .style(move |_| container::Style {
+                    .style(move |_, _| button::Style {
                         background: Some(Background::Color(pal.accent_soft)),
                         border: Border { radius: 10.0.into(), ..Default::default() },
                         ..Default::default()
@@ -702,6 +757,7 @@ impl App {
                     folder_pill("خوانده‌نشده", Folder::Unread),
                     folder_pill("علاقه‌مندی", Folder::Favorites),
                     folder_pill("گروه", Folder::Groups),
+                    folder_pill("کانال", Folder::Channels),
                 ]
                 .spacing(4),
                 scrollable(list_col).height(Length::Fill),
@@ -780,11 +836,28 @@ impl App {
 
         let mut msg_col = Column::new().spacing(10).padding(16);
 
-        if self.show_vault && !chat.deleted_archive.is_empty() {
+        if self.show_vault {
             let mut v_col = Column::new().spacing(4);
-            v_col = v_col.push(text("آرشیو ضدحذف محلی (پیام‌های حذف‌شده توسط فرستنده):").size(12).color(pal.danger));
-            for del in &chat.deleted_archive {
-                v_col = v_col.push(text(format!("• {} ({}): {}", del.sender, del.time, del.text)).size(12).color(pal.text));
+            v_col = v_col.push(
+                row![
+                    text("آرشیو ضدحذف محلی (Anti-Delete Vault):").size(12).color(pal.danger),
+                    horizontal_space(),
+                    button(text("بستن ✕").size(11).color(pal.text_sub))
+                        .on_press(Msg::ToggleVaultDrawer)
+                        .padding([2, 8]),
+                ]
+                .align_y(Alignment::Center),
+            );
+            if chat.deleted_archive.is_empty() {
+                v_col = v_col.push(
+                    text("هنوز پیام حذف‌شده‌ای در این گفتگو ثبت نشده است؛ هر پیامی که فرستنده حذف کند اینجا ذخیره می‌شود.")
+                        .size(12)
+                        .color(pal.text_sub),
+                );
+            } else {
+                for del in &chat.deleted_archive {
+                    v_col = v_col.push(text(format!("• {} ({}): {}", del.sender, del.time, del.text)).size(12).color(pal.text));
+                }
             }
             msg_col = msg_col.push(
                 container(v_col)
@@ -845,6 +918,15 @@ impl App {
 
             meta_row = meta_row
                 .push(horizontal_space())
+                .push(
+                    button(text("+❤️").size(11).color(pal.text_sub))
+                        .on_press(Msg::ToggleReaction(m.id.clone(), "❤️".into()))
+                        .padding([2, 5])
+                        .style(move |_, _| button::Style {
+                            background: None,
+                            ..Default::default()
+                        }),
+                )
                 .push(
                     button(text(if m.bookmarked { "★" } else { "☆" }).size(12).color(pal.accent))
                         .on_press(Msg::ToggleBookmark(m.id.clone()))
@@ -1015,32 +1097,98 @@ impl App {
     }
 
     fn view_bookmarks(&self, pal: SkinPalette) -> Element<'_, Msg> {
-        let mut col = Column::new().spacing(10).padding(20);
-        col = col.push(text("پیام‌های نشان‌شده محلی (Bookmarks)").size(18).color(pal.text));
+        let mut col = Column::new().spacing(12).padding(20);
+        col = col
+            .push(text("پیام‌های ذخیره‌شده و نشان‌شده (Saved Messages)").size(19).color(pal.text))
+            .push(
+                text("یادداشت‌های شخصی خود را اینجا ذخیره کنید یا به پیام‌های نشان‌شده در گفتگوها برگردید.")
+                    .size(12)
+                    .color(pal.text_sub),
+            )
+            .push(
+                row![
+                    text_input("یادداشت، لینک یا پیام شخصی جدید برای ذخیره...", &self.saved_note_draft)
+                        .on_input(Msg::SavedNoteChanged)
+                        .on_submit(Msg::SavePersonalNote)
+                        .padding([10, 14])
+                        .size(13),
+                    button(text("ذخیره ★").size(13).color(Color::WHITE))
+                        .on_press(Msg::SavePersonalNote)
+                        .padding([10, 16])
+                        .style(move |_, _| button::Style {
+                            background: Some(Background::Color(pal.accent)),
+                            border: Border { radius: 12.0.into(), ..Default::default() },
+                            ..Default::default()
+                        }),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+
+        let mut count = 0usize;
         for d in &self.snap.dialogs {
             for m in d.messages.iter().filter(|m| m.bookmarked) {
+                count += 1;
                 col = col.push(
                     container(
                         column![
                             row![
-                                text(format!("{} • {}", d.title, m.sender)).size(12).color(pal.accent),
+                                text(format!("★ {} • {}", d.title, m.sender)).size(12).color(pal.accent),
                                 horizontal_space(),
                                 text(m.time.clone()).size(11).color(pal.text_sub),
-                            ],
+                            ]
+                            .align_y(Alignment::Center),
                             text(m.text.clone()).size(14).color(pal.text),
+                            row![
+                                button(text("رفتن به گفتگو").size(11).color(Color::WHITE))
+                                    .on_press(Msg::JumpToChat(d.id.clone()))
+                                    .padding([5, 10])
+                                    .style(move |_, _| button::Style {
+                                        background: Some(Background::Color(pal.accent)),
+                                        border: Border { radius: 8.0.into(), ..Default::default() },
+                                        ..Default::default()
+                                    }),
+                                button(text("حذف نشانک").size(11).color(pal.danger))
+                                    .on_press(Msg::ToggleBookmarkInChat(d.id.clone(), m.id.clone()))
+                                    .padding([5, 10])
+                                    .style(move |_, _| button::Style {
+                                        background: Some(Background::Color(pal.panel)),
+                                        border: Border { color: pal.border, width: 1.0, radius: 8.0.into() },
+                                        ..Default::default()
+                                    }),
+                            ]
+                            .spacing(8),
                         ]
-                        .spacing(4),
+                        .spacing(8),
                     )
-                    .padding(12)
+                    .padding(14)
                     .width(Length::Fill)
                     .style(move |_| container::Style {
                         background: Some(Background::Color(pal.panel_alt)),
-                        border: Border { color: pal.border, width: 1.0, radius: 12.0.into() },
+                        border: Border { color: pal.border, width: 1.0, radius: 14.0.into() },
                         ..Default::default()
                     }),
                 );
             }
         }
+
+        if count == 0 {
+            col = col.push(
+                container(
+                    text("هنوز پیامی ذخیره یا نشان نشده است. از کادر بالا یادداشت جدید ذخیره کنید یا روی ☆ کنار هر پیام در گفتگوها کلیک کنید.")
+                        .size(13)
+                        .color(pal.text_sub),
+                )
+                .padding(18)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(pal.panel_alt)),
+                    border: Border { color: pal.border, width: 1.0, radius: 14.0.into() },
+                    ..Default::default()
+                }),
+            );
+        }
+
         container(scrollable(col))
             .width(Length::Fill)
             .height(Length::Fill)
