@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Rubika Client",
-  "version": "0.1.0",
-  "identifier": "ir.unofficial.rubikaclient",
+  "productName": "Rubika Plus",
+  "version": "1.0.0",
+  "identifier": "ir.unofficial.rubikaplus",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1421",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "روبیکا — Rubika Client (Zero Telemetry)",
+        "title": "روبیکا پلاس — Rubika Plus (Zero Telemetry)",
         "width": 1220,
         "height": 800,
         "minWidth": 340,

@@ -1,7 +1,7 @@
 [package]
 name = "rubika_client"
-version = "0.1.0"
-description = "Unofficial privacy-first desktop client for Rubika messenger"
+version = "1.0.0"
+description = "Unofficial privacy-first desktop & mobile client for Rubika messenger with Liquid Glass UI, zero-telemetry Rust core, EXIF stripper, and Anti-Delete Vault."
 authors = ["Rubika Client Contributors"]
 edition = "2021"
 
