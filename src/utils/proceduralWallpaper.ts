@@ -5,7 +5,7 @@ export interface WallpaperPresetMeta {
   id: string;
   label: string;
   desc: string;
-  cosmic?: boolean;
+  mood: 'lush' | 'cosmic' | 'calm' | 'art';
 }
 
 export interface CuratedThemePreset {
@@ -23,105 +23,142 @@ export interface CuratedThemePreset {
   swatches: [string, string, string];
 }
 
+export interface LivingMeshSpec {
+  baseBg: string;
+  orbs: [string, string, string, string];
+  patternUrl: string | null;
+  patternSize: string;
+  patternOpacity: number;
+  patternBlend: CSSProperties['mixBlendMode'];
+  grainOpacity: number;
+  isDarkCanvas: boolean;
+}
+
 export const PROCEDURAL_WALLPAPERS: WallpaperPresetMeta[] = [
-  { id: 'galaxy', label: 'کهکشان مارپیچی', desc: 'بازوهای مارپیچی، سیاره‌های حلقه‌دار و گردوغبار کیهانی', cosmic: true },
-  { id: 'nebula', label: 'سحابی و شفق', desc: 'موج‌های نوری سحابی، ماه‌های معلق و درخشش ستاره‌ای', cosmic: true },
-  { id: 'cosmos', label: 'هندسه کیهانی', desc: 'مدارهای نجومی، اسطرلاب طلایی و مسیر شهاب‌سنگ', cosmic: true },
-  { id: 'prism', label: 'منشور رنگی', desc: 'اشکال هندسی مدرن چندلایه با ترکیب رنگ زنده' },
-  { id: 'aurora_waves', label: 'امواج رنگی', desc: 'لایه‌های منحنی مواج با طیف رنگ هارمونیک' },
-  { id: 'constellation', label: 'صورت فلکی', desc: 'نقشه ستاره‌های چندرنگ و شبکه‌های آسمانی', cosmic: true },
-  { id: 'doodles', label: 'طرح تلگرامی', desc: 'نقش‌های وکتور چندرنگ با چیدمان تصادفی' },
-  { id: 'geo', label: 'معماری رنگی', desc: 'کاشی‌های باوهاوس چندرنگ و کمان‌های متقارن' },
-  { id: 'circuit', label: 'مدار نئونی', desc: 'مسیرهای میکروچیپ دو‌رنگ و گره‌های رمزنگاری' },
-  { id: 'hex', label: 'لانه زنبوری', desc: 'شش‌ضلعی‌های منشوری با خانه‌های رنگی انتخابی' },
-  { id: 'midnight', label: 'شب پرستاره', desc: 'آسمان لاجوردی عمیق با شهاب و ماه هلالی', cosmic: true },
-  { id: 'clean', label: 'مینیمال لطیف', desc: 'بوم آرام با هاله رنگی ملایم و خلوت' },
+  { id: 'persian_girih', label: 'گره‌چینی ایرانی', desc: 'ستاره هشت‌پر و هندسه کاشی فیروزه‌ای روی نور زنده', mood: 'art' },
+  { id: 'caspian_aurora', label: 'شفق کاسپین', desc: 'طیف سیال نورهای شمالی با درخشش ارگانیک', mood: 'lush' },
+  { id: 'botanical', label: 'باغ گیاه‌شناسی', desc: 'برگ‌ها و شکوفه‌های ظریف روی هاله مه‌آلود', mood: 'lush' },
+  { id: 'doodles', label: 'طرح تلگرامی', desc: 'نقش‌های خطی پرجزئیات هماهنگ با نور پس‌زمینه', mood: 'calm' },
+  { id: 'starfield', label: 'آسمان شب', desc: 'کهکشان عمیق، هلال ماه و درخشش ستارگان', mood: 'cosmic' },
+  { id: 'topography', label: 'توپوگرافی کوهستان', desc: 'خطوط تراز نرم و مدرن با عمق فضایی', mood: 'calm' },
+  { id: 'silk_waves', label: 'ابریشم مواج', desc: 'منحنی‌های ابریشمی لطیف با طیف گرم و زنده', mood: 'art' },
+  { id: 'prism_glass', label: 'منشور شیشه‌ای', desc: 'اشکال هندسی شیشه‌ای با شکست نور', mood: 'art' },
+  { id: 'circuit_cyber', label: 'مدار رمزنگاری', desc: 'مسیرهای نئونی ظریف روی بوم تیره سایبری', mood: 'cosmic' },
+  { id: 'liquid_minimal', label: 'نور سیال خالص', desc: 'فقط طیف زنده و بافت مخملی بدون شلوغی الگو', mood: 'calm' },
 ];
 
 export const CURATED_THEMES: CuratedThemePreset[] = [
   {
-    id: 'andromeda',
-    label: 'آندرومدا',
-    subtitle: 'کهکشان بنفش و نئون',
-    accent_color: '#8b5cf6',
-    wallpaper: 'galaxy',
-    wallpaper_bg: '#080a1a',
-    wallpaper_color: 'auto',
-    wallpaper_opacity: 42,
-    wallpaper_seed: 707,
-    wallpaper_scale: 105,
-    bubble_theme: 'nebula',
-    swatches: ['#080a1a', '#8b5cf6', '#38bdf8'],
-  },
-  {
-    id: 'cosmic_teal',
-    label: 'سحابی اقیانوسی',
-    subtitle: 'شفق فیروزه‌ای عمیق',
-    accent_color: '#06b6d4',
-    wallpaper: 'nebula',
-    wallpaper_bg: '#071622',
-    wallpaper_color: 'auto',
-    wallpaper_opacity: 40,
-    wallpaper_seed: 314,
-    wallpaper_scale: 110,
-    bubble_theme: 'glass',
-    swatches: ['#071622', '#06b6d4', '#a855f7'],
-  },
-  {
-    id: 'solar_cosmos',
-    label: 'کیهان طلایی',
-    subtitle: 'اسطرلاب و مدار شب',
-    accent_color: '#f59e0b',
-    wallpaper: 'cosmos',
-    wallpaper_bg: '#130f1e',
-    wallpaper_color: '#fbbf24',
-    wallpaper_opacity: 38,
-    wallpaper_seed: 512,
-    wallpaper_scale: 100,
-    bubble_theme: 'glass',
-    swatches: ['#130f1e', '#f59e0b', '#ec4899'],
-  },
-  {
-    id: 'chromatic_prism',
-    label: 'منشور رنگی',
-    subtitle: 'اشکال مدرن و رنگارنگ',
-    accent_color: '#e11d48',
-    wallpaper: 'prism',
-    wallpaper_bg: '',
+    id: 'isfahan_turquoise',
+    label: 'فیروزه اصفهان',
+    subtitle: 'گره‌چینی و نور فیروزه‌ای',
+    accent_color: '#00a884',
+    wallpaper: 'persian_girih',
+    wallpaper_bg: '#08242b',
     wallpaper_color: 'auto',
     wallpaper_opacity: 28,
-    wallpaper_seed: 204,
-    wallpaper_scale: 100,
-    bubble_theme: 'brand',
-    swatches: ['#eef2ff', '#e11d48', '#6366f1'],
+    wallpaper_seed: 108,
+    wallpaper_scale: 105,
+    bubble_theme: 'glass',
+    swatches: ['#08242b', '#00a884', '#38bdf8'],
   },
   {
-    id: 'aurora_silk',
-    label: 'امواج شفق',
-    subtitle: 'طیف سبز و زمردی',
+    id: 'caspian_aurora',
+    label: 'شفق کاسپین',
+    subtitle: 'زمردی و بنفش سیال',
     accent_color: '#10b981',
-    wallpaper: 'aurora_waves',
-    wallpaper_bg: '',
+    wallpaper: 'caspian_aurora',
+    wallpaper_bg: '#061a23',
     wallpaper_color: 'auto',
     wallpaper_opacity: 32,
-    wallpaper_seed: 888,
+    wallpaper_seed: 314,
+    wallpaper_scale: 110,
+    bubble_theme: 'nebula',
+    swatches: ['#061a23', '#10b981', '#8b5cf6'],
+  },
+  {
+    id: 'emerald_garden',
+    label: 'باغ زمرد',
+    subtitle: 'روشن، گیاهی و آرامش‌بخش',
+    accent_color: '#059669',
+    wallpaper: 'botanical',
+    wallpaper_bg: '',
+    wallpaper_color: 'auto',
+    wallpaper_opacity: 24,
+    wallpaper_seed: 224,
     wallpaper_scale: 105,
     bubble_theme: 'forest',
-    swatches: ['#d6ede3', '#10b981', '#0ea5e9'],
+    swatches: ['#d7f0e5', '#059669', '#0ea5e9'],
+  },
+  {
+    id: 'desert_night',
+    label: 'کویر پرستاره',
+    subtitle: 'شب لاجوردی و طلایی',
+    accent_color: '#f59e0b',
+    wallpaper: 'starfield',
+    wallpaper_bg: '#0b1024',
+    wallpaper_color: '#fde68a',
+    wallpaper_opacity: 38,
+    wallpaper_seed: 707,
+    wallpaper_scale: 100,
+    bubble_theme: 'glass',
+    swatches: ['#0b1024', '#f59e0b', '#6366f1'],
+  },
+  {
+    id: 'rose_silk',
+    label: 'ابریشم رز',
+    subtitle: 'گرم، مخملی و شاعرانه',
+    accent_color: '#e11d48',
+    wallpaper: 'silk_waves',
+    wallpaper_bg: '',
+    wallpaper_color: 'auto',
+    wallpaper_opacity: 26,
+    wallpaper_seed: 519,
+    wallpaper_scale: 110,
+    bubble_theme: 'brand',
+    swatches: ['#fce7f3', '#e11d48', '#f59e0b'],
   },
   {
     id: 'telegram_sky',
-    label: 'تلگرام کلاسیک',
-    subtitle: 'آسمانی شفاف و وکتور',
+    label: 'آسمان تلگرام',
+    subtitle: 'کلاسیک، شفاف و پرجزئیات',
     accent_color: '#2aabee',
     wallpaper: 'doodles',
     wallpaper_bg: '',
     wallpaper_color: 'auto',
-    wallpaper_opacity: 22,
+    wallpaper_opacity: 26,
     wallpaper_seed: 42,
     wallpaper_scale: 100,
     bubble_theme: 'classic',
-    swatches: ['#dceaf7', '#2aabee', '#10b981'],
+    swatches: ['#d6ebfa', '#2aabee', '#10b981'],
+  },
+  {
+    id: 'abyssal_topo',
+    label: 'اقیانوس عمیق',
+    subtitle: 'توپوگرافی آبی و آرام',
+    accent_color: '#0284c7',
+    wallpaper: 'topography',
+    wallpaper_bg: '#071729',
+    wallpaper_color: 'auto',
+    wallpaper_opacity: 30,
+    wallpaper_seed: 612,
+    wallpaper_scale: 115,
+    bubble_theme: 'slate',
+    swatches: ['#071729', '#0284c7', '#22d3ee'],
+  },
+  {
+    id: 'cyber_obsidian',
+    label: 'نئون سایبری',
+    subtitle: 'مدار رمزنگاری تیره',
+    accent_color: '#8b5cf6',
+    wallpaper: 'circuit_cyber',
+    wallpaper_bg: '#090916',
+    wallpaper_color: 'auto',
+    wallpaper_opacity: 32,
+    wallpaper_seed: 909,
+    wallpaper_scale: 100,
+    bubble_theme: 'nebula',
+    swatches: ['#090916', '#8b5cf6', '#06b6d4'],
   },
 ];
 
@@ -136,55 +173,70 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function normalizePatternId(raw: string | undefined): string {
+export function normalizePatternId(raw: string | undefined): string {
   switch (raw) {
-    case 'lines':
-    case 'doodles':
-      return 'doodles';
-    case 'grid':
+    case 'persian_girih':
     case 'geo':
-      return 'geo';
-    case 'dots':
-    case 'constellation':
-      return 'constellation';
-    case 'topo':
-    case 'aurora_waves':
-      return raw === 'topo' ? 'aurora_waves' : raw;
-    case 'galaxy':
-    case 'nebula':
-    case 'cosmos':
-    case 'prism':
-    case 'circuit':
+    case 'grid':
     case 'hex':
-    case 'midnight':
-    case 'clean':
+      return 'persian_girih';
+    case 'caspian_aurora':
+    case 'nebula':
+    case 'aurora_waves':
+      return 'caspian_aurora';
+    case 'botanical':
     case 'mint':
+      return 'botanical';
+    case 'doodles':
+    case 'lines':
+      return 'doodles';
+    case 'starfield':
+    case 'galaxy':
+    case 'cosmos':
+    case 'midnight':
+    case 'constellation':
+    case 'dots':
+      return 'starfield';
+    case 'topography':
+    case 'topo':
     case 'azure':
+      return 'topography';
+    case 'silk_waves':
     case 'peach':
-      return raw;
+      return 'silk_waves';
+    case 'prism_glass':
+    case 'prism':
+      return 'prism_glass';
+    case 'circuit_cyber':
+    case 'circuit':
+      return 'circuit_cyber';
+    case 'liquid_minimal':
+    case 'clean':
+      return 'liquid_minimal';
     default:
-      return 'galaxy';
+      return 'caspian_aurora';
   }
 }
 
 function sanitizeHexColor(color: string | undefined, fallback: string): string {
   const c = (color || '').trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(c)) {
-    return c.toLowerCase();
-  }
+  if (/^#[0-9a-fA-F]{6}$/.test(c)) return c.toLowerCase();
   if (/^#[0-9a-fA-F]{3}$/.test(c)) {
-    const r = c[1];
-    const g = c[2];
-    const b = c[3];
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+    return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`.toLowerCase();
   }
   return fallback.toLowerCase();
 }
 
 function hexToRgb(hex: string): [number, number, number] {
-  const h = sanitizeHexColor(hex, '#6366f1').slice(1);
+  const h = sanitizeHexColor(hex, '#00a884').slice(1);
   const n = parseInt(h, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function isColorDark(hex: string): boolean {
+  const [r, g, b] = hexToRgb(hex);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum < 0.46;
 }
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
@@ -196,7 +248,6 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   let h = 0;
   let s = 0;
   const l = (max + min) / 2;
-
   if (max !== min) {
     const d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
@@ -223,7 +274,6 @@ function hslToHex(h: number, s: number, l: number): string {
   const c = (1 - Math.abs(2 * ln - 1)) * sn;
   const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
   const m = ln - c / 2;
-
   let r = 0;
   let g = 0;
   let b = 0;
@@ -233,624 +283,430 @@ function hslToHex(h: number, s: number, l: number): string {
   else if (hn < 240) [r, g, b] = [0, x, c];
   else if (hn < 300) [r, g, b] = [x, 0, c];
   else [r, g, b] = [c, 0, x];
-
   const toHex = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-function shiftHue(hex: string, deg: number, satBoost = 0, lightTarget?: number): string {
+function shiftHue(hex: string, deg: number, satTarget: number, lightTarget: number): string {
   const [r, g, b] = hexToRgb(hex);
-  const [h, s, l] = rgbToHsl(r, g, b);
-  const nextS = s < 10 ? 72 : Math.max(35, Math.min(92, s + satBoost));
-  const nextL = lightTarget ?? Math.max(38, Math.min(72, l));
-  return hslToHex(h + deg, nextS, nextL);
+  const [h] = rgbToHsl(r, g, b);
+  return hslToHex(h + deg, satTarget, lightTarget);
 }
 
 function withAlpha(hex: string, alpha: number): string {
   const [r, g, b] = hexToRgb(hex);
-  const a = Math.max(0, Math.min(1, alpha)).toFixed(3);
-  return `rgba(${r}, ${g}, ${b}, ${a})`;
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
 }
 
-interface ArtPalette {
-  primary: string;
-  secondary: string;
-  spark: string;
-  glow: string;
-}
-
-function buildArtPalette(
-  accentRaw: string,
-  inkRaw: string | undefined,
-  cosmic: boolean,
-  theme: 'light' | 'dark',
-): ArtPalette {
-  const accent = sanitizeHexColor(accentRaw, theme === 'dark' ? '#38bdf8' : '#00a884');
-  const autoInk = !inkRaw || inkRaw === 'auto';
-  const primary = autoInk
-    ? cosmic
-      ? shiftHue(accent, 18, 14, 68)
-      : accent
-    : sanitizeHexColor(inkRaw, accent);
-
-  const secondary = cosmic ? shiftHue(primary, -46, 16, 66) : shiftHue(primary, 42, 8, theme === 'dark' ? 66 : 48);
-  const spark = cosmic ? '#fde68a' : shiftHue(primary, 145, 12, theme === 'dark' ? 72 : 52);
-  const glow = cosmic ? shiftHue(primary, 64, 20, 62) : shiftHue(primary, -38, 10, 56);
-
-  return { primary, secondary, spark, glow };
-}
-
-function star4Path(cx: number, cy: number, rOuter: number, rInner: number): string {
+function star4(cx: number, cy: number, rOut: number, rIn: number): string {
   return (
-    `M${cx.toFixed(1)} ${(cy - rOuter).toFixed(1)} ` +
-    `L${(cx + rInner).toFixed(1)} ${(cy - rInner).toFixed(1)} ` +
-    `L${(cx + rOuter).toFixed(1)} ${cy.toFixed(1)} ` +
-    `L${(cx + rInner).toFixed(1)} ${(cy + rInner).toFixed(1)} ` +
-    `L${cx.toFixed(1)} ${(cy + rOuter).toFixed(1)} ` +
-    `L${(cx - rInner).toFixed(1)} ${(cy + rInner).toFixed(1)} ` +
-    `L${(cx - rOuter).toFixed(1)} ${cy.toFixed(1)} ` +
-    `L${(cx - rInner).toFixed(1)} ${(cy - rInner).toFixed(1)} Z`
+    `M${cx.toFixed(1)} ${(cy - rOut).toFixed(1)} ` +
+    `L${(cx + rIn).toFixed(1)} ${(cy - rIn).toFixed(1)} ` +
+    `L${(cx + rOut).toFixed(1)} ${cy.toFixed(1)} ` +
+    `L${(cx + rIn).toFixed(1)} ${(cy + rIn).toFixed(1)} ` +
+    `L${cx.toFixed(1)} ${(cy + rOut).toFixed(1)} ` +
+    `L${(cx - rIn).toFixed(1)} ${(cy + rIn).toFixed(1)} ` +
+    `L${(cx - rOut).toFixed(1)} ${cy.toFixed(1)} ` +
+    `L${(cx - rIn).toFixed(1)} ${(cy - rIn).toFixed(1)} Z`
   );
 }
 
-function buildGalaxySvg(
-  w: number,
-  h: number,
-  pal: ArtPalette,
-  opacity: number,
-  rand: () => number,
-  seedTag: string,
-): string {
+/* ======================== ARTISAN SVG PATTERNS ======================== */
+
+function buildPersianGirihSvg(stroke: string, accent: string): { svg: string; w: number; h: number } {
+  const s = 144;
+  const c = s / 2;
+  const pts8: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    const r = i % 2 === 0 ? 38 : 19;
+    const a = (Math.PI / 8) * i;
+    pts8.push(`${(c + Math.cos(a) * r).toFixed(1)},${(c + Math.sin(a) * r).toFixed(1)}`);
+  }
+  const inner8: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI / 4) * i + Math.PI / 8;
+    inner8.push(`${(c + Math.cos(a) * 14).toFixed(1)},${(c + Math.sin(a) * 14).toFixed(1)}`);
+  }
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">
+    <g fill="none" stroke="${stroke}" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">
+      <polygon points="${pts8.join(' ')}" fill="${accent}" fill-opacity="0.14"/>
+      <polygon points="${inner8.join(' ')}" stroke="${accent}" stroke-opacity="0.75"/>
+      <circle cx="${c}" cy="${c}" r="4.2" fill="${stroke}" fill-opacity="0.45"/>
+      <path d="M0 0 L34 34 M${s} 0 L${s - 34} 34 M0 ${s} L34 ${s - 34} M${s} ${s} L${s - 34} ${s - 34}" stroke-opacity="0.55"/>
+      <path d="M${c} 0 L${c} 34 M${c} ${s} L${c} ${s - 34} M0 ${c} L34 ${c} M${s} ${c} L${s - 34} ${c}" stroke-opacity="0.45"/>
+      <polygon points="0,24 24,0 -24,0" stroke-opacity="0.4"/>
+      <polygon points="${s},24 ${s - 24},0 ${s + 24},0" stroke-opacity="0.4"/>
+      <polygon points="0,${s - 24} 24,${s} -24,${s}" stroke-opacity="0.4"/>
+      <polygon points="${s},${s - 24} ${s - 24},${s} ${s + 24},${s}" stroke-opacity="0.4"/>
+      <circle cx="0" cy="0" r="18" stroke-opacity="0.45"/>
+      <circle cx="${s}" cy="0" r="18" stroke-opacity="0.45"/>
+      <circle cx="0" cy="${s}" r="18" stroke-opacity="0.45"/>
+      <circle cx="${s}" cy="${s}" r="18" stroke-opacity="0.45"/>
+    </g>
+  </svg>`;
+  return { svg, w: s, h: s };
+}
+
+function buildBotanicalSvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 240;
+  const h = 240;
   const parts: string[] = [];
-  const defs = `<defs>
-    <radialGradient id="gal-core-${seedTag}" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="${pal.spark}" stop-opacity="${Math.min(0.95, opacity * 1.45).toFixed(3)}"/>
-      <stop offset="35%" stop-color="${pal.primary}" stop-opacity="${Math.min(0.75, opacity * 0.9).toFixed(3)}"/>
-      <stop offset="100%" stop-color="${pal.secondary}" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="neb-orb-${seedTag}" cx="35%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="${Math.min(0.9, opacity * 1.3).toFixed(3)}"/>
-      <stop offset="45%" stop-color="${pal.secondary}" stop-opacity="${Math.min(0.85, opacity * 1.15).toFixed(3)}"/>
-      <stop offset="100%" stop-color="${pal.glow}" stop-opacity="${(opacity * 0.45).toFixed(3)}"/>
-    </radialGradient>
-  </defs>`;
-
-  // 1) Central spiral galaxy swirl + stardust arms
-  const gx = (0.28 + rand() * 0.44) * w;
-  const gy = (0.28 + rand() * 0.44) * h;
-  const arms = rand() > 0.45 ? 3 : 2;
-  const baseAngle = rand() * Math.PI * 2;
-  parts.push(
-    `<circle cx="${gx.toFixed(1)}" cy="${gy.toFixed(1)}" r="${(w * 0.23).toFixed(1)}" fill="url(#gal-core-${seedTag})"/>`,
-  );
-
-  for (let a = 0; a < arms; a++) {
-    const armOffset = baseAngle + (a * Math.PI * 2) / arms;
-    let ribbon = '';
-    for (let step = 0; step <= 26; step++) {
-      const t = step / 26;
-      const radius = 5 + t * (w * 0.25);
-      const theta = armOffset + t * 2.85;
-      const sx = gx + Math.cos(theta) * radius;
-      const sy = gy + Math.sin(theta) * radius * 0.72;
-      ribbon += `${step === 0 ? 'M' : 'L'}${sx.toFixed(1)} ${sy.toFixed(1)} `;
-
-      if (step % 2 === 1) {
-        const jitter = (rand() - 0.5) * 9 * t;
-        const jx = sx + jitter;
-        const jy = sy - jitter * 0.7;
-        const starColor = step % 6 === 1 ? pal.spark : a % 2 === 0 ? pal.primary : pal.secondary;
-        const r = (0.85 + (1 - t * 0.45) * 1.5).toFixed(2);
-        parts.push(
-          `<circle cx="${jx.toFixed(1)}" cy="${jy.toFixed(1)}" r="${r}" fill="${starColor}" fill-opacity="${Math.min(0.95, opacity * (1.25 - t * 0.5)).toFixed(3)}"/>`,
-        );
-      }
-    }
-    const armCol = a % 2 === 0 ? pal.primary : pal.secondary;
-    parts.push(
-      `<path d="${ribbon}" fill="none" stroke="${armCol}" stroke-opacity="${(opacity * 0.34).toFixed(3)}" stroke-width="2.2" stroke-linecap="round"/>`,
-    );
-  }
-
-  // 2) Ringed planet (placed cleanly away from center)
-  const px = gx > w * 0.5 ? w * (0.16 + rand() * 0.14) : w * (0.72 + rand() * 0.14);
-  const py = gy > h * 0.5 ? h * (0.16 + rand() * 0.14) : h * (0.72 + rand() * 0.14);
-  const pr = 11 + rand() * 5;
-  const tilt = Math.round(-30 + rand() * 25);
-  parts.push(
-    `<g transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${tilt})">` +
-      `<ellipse cx="0" cy="0" rx="${(pr * 2.05).toFixed(1)}" ry="${(pr * 0.55).toFixed(1)}" fill="none" stroke="${pal.spark}" stroke-opacity="${Math.min(0.8, opacity * 0.95).toFixed(3)}" stroke-width="1.5"/>` +
-      `<circle cx="0" cy="0" r="${pr.toFixed(1)}" fill="url(#neb-orb-${seedTag})"/>` +
-      `<path d="M-${(pr * 2.05).toFixed(1)} 0 A${(pr * 2.05).toFixed(1)} ${(pr * 0.55).toFixed(1)} 0 0 0 ${(pr * 2.05).toFixed(1)} 0" fill="none" stroke="${pal.primary}" stroke-opacity="${Math.min(0.92, opacity * 1.25).toFixed(3)}" stroke-width="1.8"/>` +
-      `<circle cx="${(pr * 1.65).toFixed(1)}" cy="${(-pr * 0.85).toFixed(1)}" r="2.6" fill="${pal.spark}" fill-opacity="${Math.min(0.9, opacity * 1.2).toFixed(3)}"/>` +
-      `</g>`,
-  );
-
-  // 3) Diffraction 4-point sparkles & scattered star dust
-  const sparkCount = 6;
-  for (let i = 0; i < sparkCount; i++) {
-    const sx = 12 + rand() * (w - 24);
-    const sy = 12 + rand() * (h - 24);
-    const outer = 4 + rand() * 4.5;
-    const col = i % 3 === 0 ? pal.spark : i % 3 === 1 ? '#ffffff' : pal.secondary;
-    parts.push(
-      `<path d="${star4Path(sx, sy, outer, outer * 0.24)}" fill="${col}" fill-opacity="${Math.min(0.95, opacity * 1.35).toFixed(3)}"/>`,
-    );
-  }
-
-  for (let i = 0; i < 24; i++) {
-    const sx = rand() * w;
-    const sy = rand() * h;
-    const r = 0.65 + rand() * 1.45;
-    const col = i % 4 === 0 ? pal.spark : i % 3 === 0 ? pal.secondary : i % 2 === 0 ? pal.glow : '#ffffff';
-    parts.push(
-      `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${r.toFixed(2)}" fill="${col}" fill-opacity="${Math.min(0.92, (0.35 + rand() * 0.65) * opacity * 1.35).toFixed(3)}"/>`,
-    );
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs}${parts.join('')}</svg>`;
-}
-
-function buildNebulaSvg(
-  w: number,
-  h: number,
-  pal: ArtPalette,
-  opacity: number,
-  rand: () => number,
-  seedTag: string,
-): string {
-  const ribbons: string[] = [];
-  const defs = `<defs>
-    <linearGradient id="aur1-${seedTag}" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="${pal.primary}" stop-opacity="${(opacity * 0.25).toFixed(3)}"/>
-      <stop offset="45%" stop-color="${pal.secondary}" stop-opacity="${Math.min(0.88, opacity * 1.15).toFixed(3)}"/>
-      <stop offset="80%" stop-color="${pal.glow}" stop-opacity="${(opacity * 0.75).toFixed(3)}"/>
-      <stop offset="100%" stop-color="${pal.primary}" stop-opacity="${(opacity * 0.25).toFixed(3)}"/>
-    </linearGradient>
-    <linearGradient id="aur2-${seedTag}" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="${pal.secondary}" stop-opacity="${(opacity * 0.2).toFixed(3)}"/>
-      <stop offset="50%" stop-color="${pal.spark}" stop-opacity="${Math.min(0.85, opacity * 1.05).toFixed(3)}"/>
-      <stop offset="100%" stop-color="${pal.secondary}" stop-opacity="${(opacity * 0.2).toFixed(3)}"/>
-    </linearGradient>
-  </defs>`;
-
-  const waveCount = 5;
-  for (let i = 0; i < waveCount; i++) {
-    const baseY = ((i + 0.5) / waveCount) * h;
-    const amp = 14 + rand() * 14;
-    const phase = rand() * Math.PI * 2;
-    let d = '';
-    const steps = 18;
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const x = t * w;
-      const y = baseY + Math.sin(t * Math.PI * 2 + phase + i * 0.8) * amp + Math.cos(t * Math.PI * 4 - phase) * (amp * 0.35);
-      d += `${s === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)} `;
-    }
-    const grad = i % 2 === 0 ? `url(#aur1-${seedTag})` : `url(#aur2-${seedTag})`;
-    const sw = (3.5 + (i % 3) * 2.2).toFixed(1);
-    ribbons.push(`<path d="${d}" fill="none" stroke="${grad}" stroke-width="${sw}" stroke-linecap="round"/>`);
-  }
-
-  // Glowing moons / cosmic spheres
-  for (let m = 0; m < 2; m++) {
-    const mx = (0.2 + rand() * 0.6) * w;
-    const my = (0.18 + rand() * 0.64) * h;
-    const mr = 8 + rand() * 9;
-    const col = m === 0 ? pal.secondary : pal.spark;
-    ribbons.push(
-      `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${(mr * 1.75).toFixed(1)}" fill="${col}" fill-opacity="${(opacity * 0.22).toFixed(3)}"/>` +
-        `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${mr.toFixed(1)}" fill="none" stroke="${col}" stroke-opacity="${Math.min(0.9, opacity * 1.1).toFixed(3)}" stroke-width="1.4"/>`,
-    );
-  }
-
-  // Stars & diamond sparkles
-  for (let i = 0; i < 18; i++) {
-    const sx = rand() * w;
-    const sy = rand() * h;
-    if (i < 5) {
-      const r = 3.5 + rand() * 3.5;
-      ribbons.push(
-        `<path d="${star4Path(sx, sy, r, r * 0.25)}" fill="${i % 2 === 0 ? '#ffffff' : pal.spark}" fill-opacity="${Math.min(0.95, opacity * 1.3).toFixed(3)}"/>`,
-      );
-    } else {
-      ribbons.push(
-        `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${(0.8 + rand() * 1.4).toFixed(1)}" fill="#ffffff" fill-opacity="${Math.min(0.85, opacity * 1.1).toFixed(3)}"/>`,
-      );
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs}${ribbons.join('')}</svg>`;
-}
-
-function buildCosmosSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
-  const els: string[] = [];
-  const cx = w * (0.4 + rand() * 0.2);
-  const cy = h * (0.4 + rand() * 0.2);
-
-  // Astrolabe nested orbital circles
-  const radii = [26, 48, 74, 102];
-  radii.forEach((r, idx) => {
-    const col = idx % 2 === 0 ? pal.spark : pal.primary;
-    const dash = idx % 2 === 1 ? ' stroke-dasharray="4 6"' : '';
-    els.push(
-      `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="none" stroke="${col}" stroke-opacity="${Math.min(0.82, opacity * (0.95 - idx * 0.14)).toFixed(3)}" stroke-width="1.15"${dash}/>`,
-    );
-    // Orbiting moon node
-    const ang = rand() * Math.PI * 2;
-    const ox = cx + Math.cos(ang) * r;
-    const oy = cy + Math.sin(ang) * r;
-    const nodeR = 2.6 + (idx % 2) * 1.8;
-    els.push(
-      `<circle cx="${ox.toFixed(1)}" cy="${oy.toFixed(1)}" r="${nodeR}" fill="${idx % 2 === 0 ? pal.secondary : pal.spark}" fill-opacity="${Math.min(0.92, opacity * 1.25).toFixed(3)}"/>`,
-    );
-  });
-
-  // Tilted elliptical comet orbit + shooting trail
-  const rot = Math.round(rand() * 180);
-  els.push(
-    `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="94" ry="34" transform="rotate(${rot} ${cx.toFixed(1)} ${cy.toFixed(1)})" fill="none" stroke="${pal.secondary}" stroke-opacity="${(opacity * 0.72).toFixed(3)}" stroke-width="1.25"/>`,
-  );
-
-  // Geometric sacred diamond frame & crosshairs
-  const dSize = 36 + rand() * 16;
-  els.push(
-    `<polygon points="${cx},${cy - dSize} ${cx + dSize},${cy} ${cx},${cy + dSize} ${cx - dSize},${cy}" fill="none" stroke="${pal.glow}" stroke-opacity="${(opacity * 0.65).toFixed(3)}" stroke-width="1.1"/>`,
-    `<line x1="0" y1="${cy.toFixed(1)}" x2="${w}" y2="${cy.toFixed(1)}" stroke="${pal.primary}" stroke-opacity="${(opacity * 0.24).toFixed(3)}" stroke-width="0.9"/>`,
-    `<line x1="${cx.toFixed(1)}" y1="0" x2="${cx.toFixed(1)}" y2="${h}" stroke="${pal.primary}" stroke-opacity="${(opacity * 0.24).toFixed(3)}" stroke-width="0.9"/>`,
-  );
-
-  // Shooting stars
-  for (let s = 0; s < 3; s++) {
-    const sx = 18 + rand() * (w - 60);
-    const sy = 16 + rand() * (h - 50);
-    els.push(
-      `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${(sx + 28).toFixed(1)}" y2="${(sy + 14).toFixed(1)}" stroke="${pal.spark}" stroke-opacity="${Math.min(0.9, opacity * 1.15).toFixed(3)}" stroke-width="1.5" stroke-linecap="round"/>`,
-      `<path d="${star4Path(sx + 28, sy + 14, 4.4, 1.1)}" fill="#ffffff" fill-opacity="${Math.min(0.95, opacity * 1.35).toFixed(3)}"/>`,
-    );
-  }
-
-  for (let i = 0; i < 14; i++) {
-    els.push(
-      `<circle cx="${(rand() * w).toFixed(1)}" cy="${(rand() * h).toFixed(1)}" r="${(0.8 + rand() * 1.4).toFixed(1)}" fill="${i % 2 === 0 ? pal.spark : '#ffffff'}" fill-opacity="${Math.min(0.85, opacity * 1.1).toFixed(3)}"/>`,
-    );
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${els.join('')}</svg>`;
-}
-
-function buildPrismSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
-  const palette = [pal.primary, pal.secondary, pal.spark, pal.glow];
-  const els: string[] = [];
-
-  // Crisp overlapping multi-color geometric art shapes
-  for (let i = 0; i < 14; i++) {
-    const cx = 14 + rand() * (w - 28);
-    const cy = 14 + rand() * (h - 28);
-    const size = 14 + rand() * 24;
+  for (let i = 0; i < 10; i++) {
+    const x = 22 + rand() * (w - 44);
+    const y = 22 + rand() * (h - 44);
     const rot = Math.round(rand() * 360);
-    const col = palette[i % palette.length];
-    const colStroke = palette[(i + 1) % palette.length];
-    const fillOp = (opacity * (0.42 + rand() * 0.4)).toFixed(3);
-    const strokeOp = Math.min(0.9, opacity * 0.95).toFixed(3);
-    const kind = Math.floor(rand() * 5);
-
+    const sc = (0.72 + rand() * 0.55).toFixed(2);
+    const kind = i % 3;
     if (kind === 0) {
-      // Faceted triangle
-      const hTri = size * 0.86;
-      els.push(
-        `<polygon points="0,${(-hTri * 0.6).toFixed(1)} ${(size * 0.58).toFixed(1)},${(hTri * 0.45).toFixed(1)} ${(-size * 0.58).toFixed(1)},${(hTri * 0.45).toFixed(1)}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot})" fill="${col}" fill-opacity="${fillOp}" stroke="${colStroke}" stroke-opacity="${strokeOp}" stroke-width="1.2" stroke-linejoin="round"/>`,
+      // Delicate branch with 3 leaves
+      parts.push(
+        `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot}) scale(${sc})">
+          <path d="M0 24 Q2 8 0 -22" stroke="${stroke}" stroke-width="1.2"/>
+          <path d="M0 10 C-14 6 -16 -6 -2 -8 C-2 2 -2 6 0 10 Z" fill="${accent}" fill-opacity="0.16" stroke="${stroke}" stroke-width="1.1"/>
+          <path d="M0 2 C14 -2 16 -14 2 -16 C2 -6 2 -2 0 2 Z" fill="${accent}" fill-opacity="0.12" stroke="${stroke}" stroke-width="1.1"/>
+          <path d="M0 -14 C-10 -20 -6 -32 0 -30 C6 -32 10 -20 0 -14 Z" stroke="${stroke}" stroke-width="1.1"/>
+        </g>`,
       );
     } else if (kind === 1) {
-      // Rounded capsule pill
-      els.push(
-        `<rect x="${(-size * 0.6).toFixed(1)}" y="${(-size * 0.25).toFixed(1)}" width="${(size * 1.2).toFixed(1)}" height="${(size * 0.5).toFixed(1)}" rx="${(size * 0.25).toFixed(1)}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot})" fill="${col}" fill-opacity="${fillOp}" stroke="${col}" stroke-opacity="${strokeOp}" stroke-width="1.15"/>`,
-      );
-    } else if (kind === 2) {
-      // Concentric double circle
-      const r = size * 0.42;
-      els.push(
-        `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${col}" fill-opacity="${(opacity * 0.35).toFixed(3)}" stroke="${col}" stroke-opacity="${strokeOp}" stroke-width="1.25"/>`,
-        `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(r * 0.45).toFixed(1)}" fill="none" stroke="${colStroke}" stroke-opacity="${strokeOp}" stroke-width="1.2"/>`,
-      );
-    } else if (kind === 3) {
-      // Hexagon jewel
-      const pts: string[] = [];
-      for (let k = 0; k < 6; k++) {
-        const ang = (Math.PI / 3) * k;
-        pts.push(`${(Math.cos(ang) * size * 0.46).toFixed(1)},${(Math.sin(ang) * size * 0.46).toFixed(1)}`);
-      }
-      els.push(
-        `<polygon points="${pts.join(' ')}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot})" fill="${col}" fill-opacity="${fillOp}" stroke="${col}" stroke-opacity="${strokeOp}" stroke-width="1.2"/>`,
+      // 5-petal blossom
+      parts.push(
+        `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot}) scale(${sc})">
+          <circle cx="0" cy="-8" r="5" fill="${accent}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.05"/>
+          <circle cx="7.6" cy="-2.5" r="5" fill="${accent}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.05"/>
+          <circle cx="4.7" cy="6.5" r="5" fill="${accent}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.05"/>
+          <circle cx="-4.7" cy="6.5" r="5" fill="${accent}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.05"/>
+          <circle cx="-7.6" cy="-2.5" r="5" fill="${accent}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.05"/>
+          <circle cx="0" cy="0" r="2.6" fill="${stroke}" fill-opacity="0.6"/>
+        </g>`,
       );
     } else {
-      // Quarter Bauhaus wedge
-      const r = size * 0.62;
-      els.push(
-        `<path d="M0 0 L${r.toFixed(1)} 0 A${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 0 ${r.toFixed(1)} Z" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot})" fill="${col}" fill-opacity="${fillOp}" stroke="${colStroke}" stroke-opacity="${strokeOp}" stroke-width="1.15"/>`,
+      // Fern / eucalyptus sprig
+      parts.push(
+        `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot}) scale(${sc})">
+          <path d="M-16 12 Q0 0 16 -12" stroke="${stroke}" stroke-width="1.1"/>
+          <ellipse cx="-6" cy="4" rx="5.5" ry="2.8" transform="rotate(-35 -6 4)" fill="${accent}" fill-opacity="0.15" stroke="${stroke}" stroke-width="1"/>
+          <ellipse cx="4" cy="-3" rx="5.5" ry="2.8" transform="rotate(-35 4 -3)" fill="${accent}" fill-opacity="0.15" stroke="${stroke}" stroke-width="1"/>
+          <circle cx="14" cy="-11" r="2.2" fill="${stroke}" fill-opacity="0.45"/>
+        </g>`,
       );
     }
   }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${els.join('')}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none" stroke-linecap="round" stroke-linejoin="round">${parts.join('')}</g></svg>`;
+  return { svg, w, h };
 }
 
-function buildDoodlesSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
+function buildDoodlesSvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 260;
+  const h = 260;
   const cols = 4;
   const rows = 4;
   const cw = w / cols;
   const ch = h / rows;
-  const shapes: string[] = [];
-  const colors = [pal.primary, pal.secondary, pal.glow, pal.spark];
+  const items: string[] = [];
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      if (rand() < 0.1) continue;
-      const cx = (c + 0.25 + rand() * 0.5) * cw;
-      const cy = (r + 0.25 + rand() * 0.5) * ch;
-      const rot = Math.round((rand() - 0.5) * 58);
-      const sc = (0.78 + rand() * 0.44).toFixed(2);
-      const kind = Math.floor(rand() * 9);
-      const col = colors[(r * cols + c + Math.floor(rand() * 3)) % colors.length];
-      const fillTint = rand() < 0.4 ? withAlpha(col, opacity * 0.38) : 'none';
-
+      const cx = (c + 0.24 + rand() * 0.52) * cw;
+      const cy = (r + 0.24 + rand() * 0.52) * ch;
+      const rot = Math.round((rand() - 0.5) * 48);
+      const sc = (0.8 + rand() * 0.34).toFixed(2);
+      const kind = (r * cols + c + Math.floor(rand() * 4)) % 11;
+      const fill = rand() < 0.35 ? accent : 'none';
+      const fillOp = fill === 'none' ? '0' : '0.16';
       let path = '';
       switch (kind) {
-        case 0:
-          path = `<rect x="-8" y="-6" width="16" height="12" rx="4" fill="${fillTint}"/><path d="M-3 6 L-6 10 L1 6" fill="${fillTint}"/>`;
+        case 0: // Chat bubble
+          path = `<rect x="-9" y="-7" width="18" height="13" rx="4.5" fill="${fill}" fill-opacity="${fillOp}"/><path d="M-3 6 L-7 10.5 L1 6"/>`;
           break;
-        case 1:
-          path = `<path d="M-8 0 L8 -6 L4 7 L0 2 Z" fill="${fillTint}"/><path d="M0 2 L8 -6"/>`;
+        case 1: // Paper plane
+          path = `<path d="M-9 0 L9 -7 L4 8 L0 2.5 Z" fill="${fill}" fill-opacity="${fillOp}"/><path d="M0 2.5 L9 -7"/>`;
           break;
-        case 2:
-          path = `<path d="M2 -7 A7 7 0 1 0 7 4 A5.2 5.2 0 1 1 2 -7 Z" fill="${fillTint}"/>`;
+        case 2: // Crescent moon
+          path = `<path d="M3 -8 A8 8 0 1 0 8 4.5 A6 6 0 1 1 3 -8 Z" fill="${fill}" fill-opacity="${fillOp}"/>`;
           break;
-        case 3:
-          path = `<path d="M-9 2 Q-4.5 -5 0 2 T9 2"/>`;
+        case 3: // Headphones
+          path = `<path d="M-8 3 V-1 A8 8 0 0 1 8 -1 V3"/><rect x="-10" y="2" width="3.5" height="6" rx="1.6"/><rect x="6.5" y="2" width="3.5" height="6" rx="1.6"/>`;
           break;
-        case 4:
-          path = `<circle cx="0" cy="0" r="6.2" fill="${fillTint}"/><circle cx="0" cy="0" r="2.1"/>`;
+        case 4: // Coffee cup
+          path = `<path d="M-7 -3 H5 V4 A5 5 0 0 1 -7 4 Z" fill="${fill}" fill-opacity="${fillOp}"/><path d="M5 -1 H8 A2.5 2.5 0 0 1 8 4 H5"/><path d="M-3 -8 Q-1 -6 -3 -5 M1 -8 Q3 -6 1 -5"/>`;
           break;
-        case 5:
-          path = `<path d="M0 -8 Q0 0 8 0 Q0 0 0 8 Q0 0 -8 0 Q0 0 0 -8 Z" fill="${fillTint}"/>`;
+        case 5: // Sparkle star
+          path = `<path d="${star4(0, 0, 8.5, 2.4)}" fill="${fill}" fill-opacity="${fillOp}"/>`;
           break;
-        case 6:
-          path = `<path d="M0 -7 L7 6 L-7 6 Z" fill="${fillTint}"/>`;
+        case 6: // Shield lock
+          path = `<path d="M0 -9 L8 -5.5 V1 C8 5.5 4.5 8.5 0 10 C-4.5 8.5 -8 5.5 -8 1 V-5.5 Z" fill="${fill}" fill-opacity="${fillOp}"/><path d="M-2.5 1 L-0.5 3 L3.5 -1.5"/>`;
           break;
-        case 7:
-          // Mini ringed planet
-          path = `<circle cx="0" cy="0" r="4.5" fill="${fillTint}"/><ellipse cx="0" cy="0" rx="9" ry="2.8" transform="rotate(-22)"/>`;
+        case 7: // Ringed planet
+          path = `<circle cx="0" cy="0" r="5" fill="${fill}" fill-opacity="${fillOp}"/><ellipse cx="0" cy="0" rx="10.5" ry="3.2" transform="rotate(-22)"/>`;
           break;
-        default:
-          path = `<rect x="-5.5" y="-5.5" width="11" height="11" rx="2.5" transform="rotate(45)" fill="${fillTint}"/>`;
+        case 8: // Heart
+          path = `<path d="M0 7 C-9 1 -10 -7 -4.5 -8 C-1.8 -8.5 0 -6 0 -4.5 C0 -6 1.8 -8.5 4.5 -8 C10 -7 9 1 0 7 Z" fill="${fill}" fill-opacity="${fillOp}"/>`;
+          break;
+        case 9: // Compass / Diamond
+          path = `<circle cx="0" cy="0" r="8"/><polygon points="0,-5 2.4,0 0,5 -2.4,0" fill="${fill}" fill-opacity="${fillOp}"/>`;
+          break;
+        default: // Wave / Music note
+          path = `<path d="M-5 6 V-5 L6 -8 V3"/><circle cx="-7" cy="6" r="2.2"/><circle cx="4" cy="3" r="2.2"/>`;
           break;
       }
+      items.push(`<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot}) scale(${sc})">${path}</g>`);
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none" stroke="${stroke}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${items.join('')}</g></svg>`;
+  return { svg, w, h };
+}
 
-      shapes.push(
-        `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot}) scale(${sc})" stroke="${col}" stroke-opacity="${Math.min(0.95, opacity * 1.15).toFixed(3)}">${path}</g>`,
+function buildTopographySvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 280;
+  const h = 280;
+  const lines: string[] = [];
+  const p1 = rand() * Math.PI * 2;
+  const p2 = rand() * Math.PI * 2;
+  for (let i = 0; i < 9; i++) {
+    const baseY = ((i + 0.5) / 9) * h;
+    let d = '';
+    for (let s = 0; s <= 20; s++) {
+      const t = s / 20;
+      const x = t * w;
+      const y =
+        baseY +
+        Math.sin(t * Math.PI * 2 + p1 + i * 0.55) * 16 +
+        Math.cos(t * Math.PI * 4 + p2 - i * 0.3) * 6;
+      d += `${s === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)} `;
+    }
+    const col = i % 3 === 0 ? accent : stroke;
+    lines.push(`<path d="${d}" stroke="${col}" stroke-width="${i % 3 === 0 ? '1.35' : '0.95'}" stroke-opacity="${i % 3 === 0 ? '0.8' : '0.55'}"/>`);
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none">${lines.join('')}</g></svg>`;
+  return { svg, w, h };
+}
+
+function buildStarfieldSvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 280;
+  const h = 280;
+  const parts: string[] = [];
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < 42; i++) {
+    const x = 8 + rand() * (w - 16);
+    const y = 8 + rand() * (h - 16);
+    if (i < 10) pts.push({ x, y });
+    if (i < 5) {
+      const r = 4.2 + rand() * 4.5;
+      parts.push(`<path d="${star4(x, y, r, r * 0.24)}" fill="${i % 2 === 0 ? '#ffffff' : accent}" fill-opacity="0.9"/>`);
+    } else {
+      const r = 0.65 + rand() * 1.65;
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" fill="${i % 4 === 0 ? accent : '#ffffff'}" fill-opacity="${(0.35 + rand() * 0.6).toFixed(2)}"/>`);
+    }
+  }
+  // Delicate constellation lines
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      if (Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y) < 92) {
+        parts.push(
+          `<line x1="${pts[i].x.toFixed(1)}" y1="${pts[i].y.toFixed(1)}" x2="${pts[j].x.toFixed(1)}" y2="${pts[j].y.toFixed(1)}" stroke="${stroke}" stroke-opacity="0.32" stroke-width="0.85"/>`,
+        );
+      }
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${parts.join('')}</svg>`;
+  return { svg, w, h };
+}
+
+function buildSilkWavesSvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 260;
+  const h = 260;
+  const p = rand() * Math.PI * 2;
+  const waves: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const y0 = ((i + 0.5) / 6) * h;
+    let d = '';
+    for (let s = 0; s <= 18; s++) {
+      const t = s / 18;
+      const x = t * w;
+      const y = y0 + Math.sin(t * Math.PI * 2 + p + i * 0.7) * 18;
+      d += `${s === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)} `;
+    }
+    waves.push(`<path d="${d}" stroke="${i % 2 === 0 ? stroke : accent}" stroke-width="${(1.8 + (i % 3) * 1.1).toFixed(1)}" stroke-opacity="0.55" stroke-linecap="round"/>`);
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none">${waves.join('')}</g></svg>`;
+  return { svg, w, h };
+}
+
+function buildPrismGlassSvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 220;
+  const h = 220;
+  const els: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const cx = 18 + rand() * (w - 36);
+    const cy = 18 + rand() * (h - 36);
+    const size = 16 + rand() * 26;
+    const rot = Math.round(rand() * 360);
+    const k = i % 3;
+    if (k === 0) {
+      els.push(
+        `<polygon points="0,${(-size * 0.55).toFixed(1)} ${(size * 0.55).toFixed(1)},${(size * 0.42).toFixed(1)} ${(-size * 0.55).toFixed(1)},${(size * 0.42).toFixed(1)}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot})" fill="${accent}" fill-opacity="0.14" stroke="${stroke}" stroke-width="1.1"/>`,
+      );
+    } else if (k === 1) {
+      els.push(
+        `<rect x="${(-size * 0.5).toFixed(1)}" y="${(-size * 0.28).toFixed(1)}" width="${size.toFixed(1)}" height="${(size * 0.56).toFixed(1)}" rx="${(size * 0.28).toFixed(1)}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot})" fill="${stroke}" fill-opacity="0.09" stroke="${stroke}" stroke-width="1.05"/>`,
+      );
+    } else {
+      els.push(
+        `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(size * 0.36).toFixed(1)}" fill="none" stroke="${accent}" stroke-width="1.15" stroke-opacity="0.7"/>`,
       );
     }
   }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">${shapes.join('')}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${els.join('')}</svg>`;
+  return { svg, w, h };
 }
 
-function buildAuroraWavesSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
-  const curves: string[] = [];
-  const palette = [pal.primary, pal.secondary, pal.glow, pal.spark];
-  const lines = 7;
-  const steps = 16;
-  const amp1 = 9 + rand() * 8;
-  const amp2 = 4 + rand() * 6;
-  const p1 = rand() * Math.PI * 2;
-  const p2 = rand() * Math.PI * 2;
-  const freq2 = 2 + Math.floor(rand() * 2);
-
-  for (let i = 0; i < lines; i++) {
-    const baseY = ((i + 0.5) / lines) * h;
-    const col = palette[i % palette.length];
-    const pts: Array<[number, number]> = [];
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const x = t * w;
-      const dy =
-        Math.sin(t * Math.PI * 2 + p1 + i * 0.65) * amp1 +
-        Math.cos(t * Math.PI * 2 * freq2 + p2 - i * 0.45) * amp2;
-      pts.push([x, baseY + dy]);
-    }
-    const d = pts
-      .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`)
-      .join(' ');
-    curves.push(`<path d="${d}" stroke="${col}" stroke-opacity="${Math.min(0.9, opacity * 1.05).toFixed(3)}" stroke-width="1.65"/>`);
-  }
-
-  for (let k = 0; k < 2; k++) {
-    const cx = (0.25 + rand() * 0.5) * w;
-    const cy = (0.25 + rand() * 0.5) * h;
-    const rx = 18 + rand() * 14;
-    const ry = 12 + rand() * 10;
-    const rot = Math.round(rand() * 180);
-    const col = palette[(k + 1) % palette.length];
-    curves.push(
-      `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" transform="rotate(${rot} ${cx.toFixed(1)} ${cy.toFixed(1)})" fill="${col}" fill-opacity="${(opacity * 0.25).toFixed(3)}" stroke="${col}" stroke-opacity="${Math.min(0.85, opacity).toFixed(3)}" stroke-width="1.2"/>`,
-      `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${(rx * 0.52).toFixed(1)}" ry="${(ry * 0.52).toFixed(1)}" transform="rotate(${rot} ${cx.toFixed(1)} ${cy.toFixed(1)})" stroke="${pal.spark}" stroke-opacity="${Math.min(0.85, opacity).toFixed(3)}" stroke-width="1.1"/>`,
-    );
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none">${curves.join('')}</g></svg>`;
-}
-
-function buildGeoSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
-  const n = 4;
-  const cw = w / n;
-  const ch = h / n;
-  const els: string[] = [];
-  const palette = [pal.primary, pal.secondary, pal.glow, pal.spark];
-
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      const x = c * cw;
-      const y = r * ch;
-      const col = palette[(r * 3 + c + Math.floor(rand() * 2)) % palette.length];
-      const softFill = (opacity * 0.42).toFixed(3);
-      const strokeOp = Math.min(0.9, opacity * 0.95).toFixed(3);
-      const mode = Math.floor(rand() * 6);
-      if (mode === 0) {
-        els.push(`<path d="M${x} ${y} L${x + cw} ${y + ch}" stroke="${col}" stroke-opacity="${strokeOp}"/>`);
-      } else if (mode === 1) {
-        els.push(`<path d="M${x + cw} ${y} L${x} ${y + ch}" stroke="${col}" stroke-opacity="${strokeOp}"/>`);
-      } else if (mode === 2) {
-        els.push(`<path d="M${x} ${y + ch} A${cw} ${ch} 0 0 1 ${x + cw} ${y}" fill="${col}" fill-opacity="${(opacity * 0.25).toFixed(3)}" stroke="${col}" stroke-opacity="${strokeOp}"/>`);
-      } else if (mode === 3) {
-        els.push(
-          `<circle cx="${(x + cw / 2).toFixed(1)}" cy="${(y + ch / 2).toFixed(1)}" r="${(cw * 0.28).toFixed(1)}" fill="${col}" fill-opacity="${softFill}" stroke="${col}" stroke-opacity="${strokeOp}"/>`,
-        );
-      } else if (mode === 4) {
-        els.push(
-          `<polygon points="${x + cw / 2},${y + 4} ${x + cw - 4},${y + ch / 2} ${x + cw / 2},${y + ch - 4} ${x + 4},${y + ch / 2}" fill="${col}" fill-opacity="${softFill}" stroke="${col}" stroke-opacity="${strokeOp}"/>`,
-        );
-      } else {
-        els.push(`<rect x="${x + 6}" y="${y + 6}" width="${cw - 12}" height="${ch - 12}" rx="5" stroke="${col}" stroke-opacity="${strokeOp}"/>`);
-      }
-    }
-  }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none" stroke-width="1.3">${els.join('')}</g></svg>`;
-}
-
-function buildConstellationSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
-  const pts: Array<{ x: number; y: number; r: number; col: string }> = [];
-  const palette = [pal.primary, pal.secondary, pal.spark, '#ffffff'];
-  const count = 18;
-  for (let i = 0; i < count; i++) {
-    pts.push({
-      x: 10 + rand() * (w - 20),
-      y: 10 + rand() * (h - 20),
-      r: 1.25 + rand() * 2.1,
-      col: palette[i % palette.length],
-    });
-  }
-
-  const lines: string[] = [];
-  const maxDist = w * 0.34;
-  for (let i = 0; i < pts.length; i++) {
-    for (let j = i + 1; j < pts.length; j++) {
-      const dist = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
-      if (dist < maxDist) {
-        lines.push(
-          `<line x1="${pts[i].x.toFixed(1)}" y1="${pts[i].y.toFixed(1)}" x2="${pts[j].x.toFixed(1)}" y2="${pts[j].y.toFixed(1)}" stroke="${(i + j) % 2 === 0 ? pal.primary : pal.secondary}"/>`,
-        );
-      }
-    }
-  }
-
-  const stars = pts
-    .map((p, idx) => {
-      const base = `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}" fill="${p.col}" fill-opacity="${Math.min(0.95, opacity * 1.45).toFixed(3)}"/>`;
-      if (idx % 5 === 0) {
-        return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(p.r * 2.4).toFixed(1)}" fill="${p.col}" fill-opacity="${(opacity * 0.25).toFixed(3)}"/>` + base;
-      }
-      return base;
-    })
-    .join('');
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g stroke-opacity="${(opacity * 0.65).toFixed(3)}" stroke-width="1">${lines.join('')}</g>${stars}</svg>`;
-}
-
-function buildCircuitSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
+function buildCircuitCyberSvg(stroke: string, accent: string, rand: () => number): { svg: string; w: number; h: number } {
+  const w = 204;
+  const h = 204;
   const grid = 6;
   const step = w / grid;
-  const traces: string[] = [];
-  const nodes: string[] = [];
-
-  for (let i = 0; i < 11; i++) {
-    const col = i % 3 === 0 ? pal.secondary : i % 5 === 0 ? pal.spark : pal.primary;
+  const parts: string[] = [];
+  for (let i = 0; i < 12; i++) {
     let gx = Math.floor(rand() * (grid - 1));
     let gy = Math.floor(rand() * (grid - 1));
     const sx = (gx + 0.5) * step;
     const sy = (gy + 0.5) * step;
     let d = `M${sx.toFixed(1)} ${sy.toFixed(1)}`;
-    const segs = 2 + Math.floor(rand() * 2);
-    for (let s = 0; s < segs; s++) {
-      if (rand() > 0.5) {
-        gx = Math.max(0, Math.min(grid - 1, gx + (rand() > 0.5 ? 1 : -1)));
-      } else {
-        gy = Math.max(0, Math.min(grid - 1, gy + (rand() > 0.5 ? 1 : -1)));
-      }
+    for (let s = 0; s < 3; s++) {
+      if (rand() > 0.5) gx = Math.max(0, Math.min(grid - 1, gx + (rand() > 0.5 ? 1 : -1)));
+      else gy = Math.max(0, Math.min(grid - 1, gy + (rand() > 0.5 ? 1 : -1)));
       d += ` L${((gx + 0.5) * step).toFixed(1)} ${((gy + 0.5) * step).toFixed(1)}`;
     }
-    const op = Math.min(0.92, opacity * 1.05).toFixed(3);
-    traces.push(`<path d="${d}" stroke="${col}" stroke-opacity="${op}"/>`);
-    nodes.push(
-      `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="2.7" stroke="${col}" stroke-opacity="${op}"/>`,
-      `<circle cx="${((gx + 0.5) * step).toFixed(1)}" cy="${((gy + 0.5) * step).toFixed(1)}" r="2.2" fill="${col}" fill-opacity="${op}"/>`,
-    );
+    const col = i % 3 === 0 ? accent : stroke;
+    parts.push(`<path d="${d}" stroke="${col}" stroke-opacity="0.72"/>`);
+    parts.push(`<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="2.6" stroke="${col}" stroke-opacity="0.85"/>`);
+    parts.push(`<circle cx="${((gx + 0.5) * step).toFixed(1)}" cy="${((gy + 0.5) * step).toFixed(1)}" r="2.2" fill="${col}" fill-opacity="0.9"/>`);
   }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">${traces.join('')}${nodes.join('')}</g></svg>`;
-}
-
-function buildHexSvg(pal: ArtPalette, opacity: number, rand: () => number): { svg: string; w: number; h: number } {
-  const r = 24;
-  const dx = r * 1.5;
-  const dy = r * Math.sqrt(3);
-  const w = Math.round(dx * 4);
-  const h = Math.round(dy * 2);
-  const hexes: string[] = [];
-  const palette = [pal.primary, pal.secondary, pal.glow, pal.spark];
-
-  const hexPath = (cx: number, cy: number) => {
-    const pts: string[] = [];
-    for (let k = 0; k < 6; k++) {
-      const ang = (Math.PI / 3) * k;
-      pts.push(`${(cx + r * Math.cos(ang)).toFixed(1)},${(cy + r * Math.sin(ang)).toFixed(1)}`);
-    }
-    return pts.join(' ');
-  };
-
-  for (let col = -1; col <= 4; col++) {
-    for (let row = -1; row <= 2; row++) {
-      const cx = col * dx;
-      const cy = row * dy + (col % 2 !== 0 ? dy / 2 : 0);
-      const roll = rand();
-      const tint = palette[(Math.abs(col) + Math.abs(row)) % palette.length];
-      const fill = roll < 0.28 ? (opacity * 0.45).toFixed(3) : '0';
-      hexes.push(
-        `<polygon points="${hexPath(cx, cy)}" fill="${tint}" fill-opacity="${fill}" stroke="${tint}"/>`,
-      );
-    }
-  }
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g stroke-opacity="${Math.min(0.88, opacity * 0.9).toFixed(3)}" stroke-width="1.05">${hexes.join('')}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g fill="none" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">${parts.join('')}</g></svg>`;
   return { svg, w, h };
 }
 
-function buildMidnightSvg(w: number, h: number, pal: ArtPalette, opacity: number, rand: () => number): string {
-  const parts: string[] = [];
-  // Subtle crescent moon
-  const mx = w * (0.25 + rand() * 0.5);
-  const my = h * (0.25 + rand() * 0.5);
-  parts.push(
-    `<path d="M${(mx + 4).toFixed(1)} ${(my - 11).toFixed(1)} A12 12 0 1 0 ${(mx + 12).toFixed(1)} ${(my + 6).toFixed(1)} A9 9 0 1 1 ${(mx + 4).toFixed(1)} ${(my - 11).toFixed(1)} Z" fill="${pal.spark}" fill-opacity="${Math.min(0.9, opacity * 1.15).toFixed(3)}"/>`,
-  );
-  // Crisp star clusters + shooting star
-  for (let i = 0; i < 24; i++) {
-    const sx = rand() * w;
-    const sy = rand() * h;
-    const col = i % 5 === 0 ? pal.spark : i % 3 === 0 ? pal.secondary : '#ffffff';
-    if (i < 4) {
-      parts.push(
-        `<path d="${star4Path(sx, sy, 4 + rand() * 3.5, 1.1)}" fill="${col}" fill-opacity="${Math.min(0.95, opacity * 1.3).toFixed(3)}"/>`,
-      );
-    } else {
-      parts.push(
-        `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${(0.7 + rand() * 1.5).toFixed(1)}" fill="${col}" fill-opacity="${Math.min(0.9, opacity * (0.7 + rand() * 0.6)).toFixed(3)}"/>`,
-      );
-    }
+/* ======================== LIVING MESH SPEC ======================== */
+
+export function computeLivingMeshSpec(
+  prefs: Pick<
+    AppPreferences,
+    'wallpaper' | 'wallpaper_opacity' | 'wallpaper_seed' | 'wallpaper_scale' | 'wallpaper_color' | 'wallpaper_bg' | 'accent_color'
+  >,
+  theme: 'light' | 'dark',
+  opts?: { compact?: boolean },
+): LivingMeshSpec {
+  const pattern = normalizePatternId(prefs.wallpaper);
+  const seed = Number.isFinite(prefs.wallpaper_seed) ? Math.abs(Math.floor(prefs.wallpaper_seed)) || 42 : 42;
+  const scalePct = Math.max(60, Math.min(180, prefs.wallpaper_scale || 100));
+  const rawPct = Math.max(2, Math.min(75, prefs.wallpaper_opacity ?? 26));
+  const rand = mulberry32(seed);
+
+  const accent = sanitizeHexColor(prefs.accent_color, theme === 'dark' ? '#38bdf8' : '#00a884');
+  const customBg = (prefs.wallpaper_bg || '').trim();
+  const hasCustomBg = /^#[0-9a-fA-F]{6}$/.test(customBg) || /^#[0-9a-fA-F]{3}$/.test(customBg);
+
+  const inherentlyDark = pattern === 'starfield' || pattern === 'circuit_cyber';
+  let baseBg: string;
+  if (hasCustomBg) {
+    baseBg = sanitizeHexColor(customBg, '#0a1424');
+  } else if (inherentlyDark) {
+    baseBg = pattern === 'starfield' ? '#090e20' : '#090b16';
+  } else if (theme === 'dark') {
+    if (pattern === 'persian_girih') baseBg = '#081b21';
+    else if (pattern === 'caspian_aurora') baseBg = '#071721';
+    else if (pattern === 'silk_waves') baseBg = '#1b0f1b';
+    else if (pattern === 'botanical') baseBg = '#091a16';
+    else if (pattern === 'topography') baseBg = '#081524';
+    else baseBg = '#0c1520';
+  } else {
+    if (pattern === 'persian_girih') baseBg = '#d9ecea';
+    else if (pattern === 'caspian_aurora') baseBg = '#d8eee9';
+    else if (pattern === 'botanical') baseBg = '#dfefe6';
+    else if (pattern === 'silk_waves') baseBg = '#f7e5ea';
+    else if (pattern === 'topography') baseBg = '#dbe9f6';
+    else if (pattern === 'prism_glass') baseBg = '#e7e8f8';
+    else baseBg = '#dceaf3';
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${parts.join('')}</svg>`;
+
+  const isDarkCanvas = isColorDark(baseBg);
+
+  // Build 4 rich harmonic mesh orbs that give the background genuine atmospheric depth
+  const orbSat = isDarkCanvas ? 78 : 74;
+  const orbL1 = isDarkCanvas ? 44 : 74;
+  const orbL2 = isDarkCanvas ? 48 : 78;
+  const orbL3 = isDarkCanvas ? 40 : 80;
+  const orbL4 = isDarkCanvas ? 52 : 76;
+  const orbAlpha = isDarkCanvas ? 0.44 : 0.52;
+
+  const c1 = shiftHue(accent, 0, orbSat, orbL1);
+  const c2 = shiftHue(accent, 44, orbSat, orbL2);
+  const c3 = shiftHue(accent, -52, Math.max(55, orbSat - 8), orbL3);
+  const c4 = shiftHue(accent, 138, Math.max(50, orbSat - 14), orbL4);
+
+  const orbs: [string, string, string, string] = [
+    withAlpha(c1, orbAlpha),
+    withAlpha(c2, orbAlpha * 0.92),
+    withAlpha(c3, orbAlpha * 0.85),
+    withAlpha(c4, orbAlpha * 0.65),
+  ];
+
+  // Pattern ink color
+  const autoInk = !prefs.wallpaper_color || prefs.wallpaper_color === 'auto';
+  const strokeColor = autoInk
+    ? isDarkCanvas
+      ? '#ffffff'
+      : '#0f172a'
+    : sanitizeHexColor(prefs.wallpaper_color, isDarkCanvas ? '#ffffff' : '#0f172a');
+  const accentInk = autoInk ? shiftHue(accent, 22, 82, isDarkCanvas ? 72 : 42) : strokeColor;
+
+  let patternUrl: string | null = null;
+  let tileW = 240;
+  let tileH = 240;
+
+  if (pattern !== 'liquid_minimal') {
+    let built: { svg: string; w: number; h: number };
+    if (pattern === 'persian_girih') built = buildPersianGirihSvg(strokeColor, accentInk);
+    else if (pattern === 'botanical') built = buildBotanicalSvg(strokeColor, accentInk, rand);
+    else if (pattern === 'doodles') built = buildDoodlesSvg(strokeColor, accentInk, rand);
+    else if (pattern === 'topography') built = buildTopographySvg(strokeColor, accentInk, rand);
+    else if (pattern === 'starfield') built = buildStarfieldSvg(strokeColor, accentInk, rand);
+    else if (pattern === 'silk_waves' || pattern === 'caspian_aurora') built = buildSilkWavesSvg(strokeColor, accentInk, rand);
+    else if (pattern === 'prism_glass') built = buildPrismGlassSvg(strokeColor, accentInk, rand);
+    else built = buildCircuitCyberSvg(strokeColor, accentInk, rand);
+
+    tileW = built.w;
+    tileH = built.h;
+    patternUrl = `url("data:image/svg+xml,${encodeURIComponent(built.svg)}")`;
+  }
+
+  const compactMult = opts?.compact ? 0.42 : 1;
+  const scaledW = Math.max(52, Math.round((tileW * scalePct * compactMult) / 100));
+  const scaledH = Math.max(52, Math.round((tileH * scalePct * compactMult) / 100));
+
+  const patternOpacity =
+    pattern === 'starfield'
+      ? Math.min(0.88, 0.25 + (rawPct / 100) * 0.9)
+      : isDarkCanvas
+      ? Math.min(0.45, 0.06 + (rawPct / 100) * 0.48)
+      : Math.min(0.38, 0.05 + (rawPct / 100) * 0.42);
+
+  return {
+    baseBg,
+    orbs,
+    patternUrl,
+    patternSize: `${scaledW}px ${scaledH}px`,
+    patternOpacity,
+    patternBlend: pattern === 'starfield' ? 'screen' : isDarkCanvas ? 'soft-light' : 'multiply',
+    grainOpacity: isDarkCanvas ? 0.055 : 0.04,
+    isDarkCanvas,
+  };
 }
 
+/**
+ * Legacy-compatible CSSProperties helper used for compact thumbnails or inline fallback.
+ */
 export function computeWallpaperStyle(
   prefs: Pick<
     AppPreferences,
@@ -859,129 +715,20 @@ export function computeWallpaperStyle(
   theme: 'light' | 'dark',
   opts?: { compact?: boolean },
 ): CSSProperties {
-  const pattern = normalizePatternId(prefs.wallpaper);
-  const seed = Number.isFinite(prefs.wallpaper_seed) ? Math.abs(Math.floor(prefs.wallpaper_seed)) || 42 : 42;
-  const scalePct = Math.max(60, Math.min(180, prefs.wallpaper_scale || 100));
-  const rawPct = Math.max(2, Math.min(75, prefs.wallpaper_opacity ?? 18));
-  const rawOpacity = rawPct / 100;
-  const rand = mulberry32(seed);
-  const isCosmic =
-    pattern === 'galaxy' ||
-    pattern === 'nebula' ||
-    pattern === 'cosmos' ||
-    pattern === 'midnight';
+  const spec = computeLivingMeshSpec(prefs, theme, opts);
+  const meshLayers = [
+    `radial-gradient(ellipse 72% 64% at 16% 18%, ${spec.orbs[0]}, transparent 68%)`,
+    `radial-gradient(ellipse 68% 62% at 86% 24%, ${spec.orbs[1]}, transparent 66%)`,
+    `radial-gradient(ellipse 70% 60% at 76% 86%, ${spec.orbs[2]}, transparent 68%)`,
+    `radial-gradient(ellipse 64% 58% at 20% 84%, ${spec.orbs[3]}, transparent 64%)`,
+  ];
 
-  const pal = buildArtPalette(prefs.accent_color, prefs.wallpaper_color, isCosmic, theme);
-
-  let backgroundColor: string | undefined;
-  const customBg = (prefs.wallpaper_bg || '').trim();
-  if (/^#[0-9a-fA-F]{6}$/.test(customBg) || /^#[0-9a-fA-F]{3}$/.test(customBg)) {
-    backgroundColor = sanitizeHexColor(customBg, '#0a0f1f');
-  } else if (pattern === 'galaxy') {
-    backgroundColor = '#070917';
-  } else if (pattern === 'nebula') {
-    backgroundColor = '#081221';
-  } else if (pattern === 'cosmos') {
-    backgroundColor = '#0d1020';
-  } else if (pattern === 'midnight') {
-    backgroundColor = '#0b1322';
-  } else if (pattern === 'mint') {
-    backgroundColor = theme === 'dark' ? '#0b1c18' : '#d6ede3';
-  } else if (pattern === 'azure') {
-    backgroundColor = theme === 'dark' ? '#0e1d2e' : '#d9ebff';
-  } else if (pattern === 'peach') {
-    backgroundColor = theme === 'dark' ? '#241812' : '#f7e5d7';
-  }
-
-  // Soft macro atmospheric gradients (non-tiling) layered behind vector tile
-  const nebulaStrength = isCosmic ? Math.min(0.46, 0.18 + rawOpacity * 0.42) : Math.min(0.24, 0.06 + rawOpacity * 0.25);
-  const macroGradients: string[] = [];
-  if (pattern === 'galaxy' || pattern === 'nebula' || pattern === 'cosmos') {
-    macroGradients.push(
-      `radial-gradient(ellipse 68% 58% at 18% 22%, ${withAlpha(pal.primary, nebulaStrength)}, transparent 68%)`,
-      `radial-gradient(ellipse 62% 54% at 82% 76%, ${withAlpha(pal.secondary, nebulaStrength * 0.92)}, transparent 66%)`,
-      `radial-gradient(circle at 52% 48%, ${withAlpha(pal.glow, nebulaStrength * 0.5)}, transparent 58%)`,
-    );
-  } else if (pattern === 'prism' || pattern === 'aurora_waves' || pattern === 'clean') {
-    macroGradients.push(
-      `radial-gradient(circle at 20% 18%, ${withAlpha(pal.primary, nebulaStrength)}, transparent 56%)`,
-      `radial-gradient(circle at 82% 84%, ${withAlpha(pal.secondary, nebulaStrength * 0.85)}, transparent 58%)`,
-    );
-  }
-
-  if (pattern === 'clean' || pattern === 'mint' || pattern === 'azure' || pattern === 'peach') {
-    const bgImg = macroGradients.length > 0 ? macroGradients.join(', ') : 'none';
-    return backgroundColor ? { backgroundColor, backgroundImage: bgImg } : { backgroundImage: bgImg };
-  }
-
-  // Scale vector opacity so default prefs (e.g. 10-40%) already yield vivid crisp shapes/stars
-  const effectiveOpacity = isCosmic
-    ? Math.min(0.92, 0.28 + rawOpacity * 1.2)
-    : Math.min(0.85, 0.1 + rawOpacity * 1.25);
-
-  const seedTag = `${pattern}-${seed}`;
-  let svg = '';
-  let tileW = 240;
-  let tileH = 240;
-
-  if (pattern === 'galaxy') {
-    svg = buildGalaxySvg(280, 280, pal, effectiveOpacity, rand, seedTag);
-    tileW = 280;
-    tileH = 280;
-  } else if (pattern === 'nebula') {
-    svg = buildNebulaSvg(260, 260, pal, effectiveOpacity, rand, seedTag);
-    tileW = 260;
-    tileH = 260;
-  } else if (pattern === 'cosmos') {
-    svg = buildCosmosSvg(240, 240, pal, effectiveOpacity, rand);
-    tileW = 240;
-    tileH = 240;
-  } else if (pattern === 'prism') {
-    svg = buildPrismSvg(220, 220, pal, effectiveOpacity, rand);
-    tileW = 220;
-    tileH = 220;
-  } else if (pattern === 'aurora_waves') {
-    svg = buildAuroraWavesSvg(240, 240, pal, effectiveOpacity, rand);
-    tileW = 240;
-    tileH = 240;
-  } else if (pattern === 'doodles') {
-    svg = buildDoodlesSvg(220, 220, pal, effectiveOpacity, rand);
-    tileW = 220;
-    tileH = 220;
-  } else if (pattern === 'geo') {
-    svg = buildGeoSvg(180, 180, pal, effectiveOpacity, rand);
-    tileW = 180;
-    tileH = 180;
-  } else if (pattern === 'constellation') {
-    svg = buildConstellationSvg(220, 220, pal, effectiveOpacity, rand);
-    tileW = 220;
-    tileH = 220;
-  } else if (pattern === 'circuit') {
-    svg = buildCircuitSvg(192, 192, pal, effectiveOpacity, rand);
-    tileW = 192;
-    tileH = 192;
-  } else if (pattern === 'hex') {
-    const res = buildHexSvg(pal, effectiveOpacity, rand);
-    svg = res.svg;
-    tileW = res.w;
-    tileH = res.h;
-  } else if (pattern === 'midnight') {
-    svg = buildMidnightSvg(220, 220, pal, effectiveOpacity, rand);
-    tileW = 220;
-    tileH = 220;
-  }
-
-  const compactMult = opts?.compact ? 0.36 : 1;
-  const scaledW = Math.max(48, Math.round((tileW * scalePct * compactMult) / 100));
-  const scaledH = Math.max(48, Math.round((tileH * scalePct * compactMult) / 100));
-  const svgLayer = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-
-  const allLayers = [svgLayer, ...macroGradients];
-  const allSizes = [`${scaledW}px ${scaledH}px`, ...macroGradients.map(() => '100% 100%')];
-  const allRepeats = ['repeat', ...macroGradients.map(() => 'no-repeat')];
+  const allLayers = spec.patternUrl ? [spec.patternUrl, ...meshLayers] : meshLayers;
+  const allSizes = spec.patternUrl ? [spec.patternSize, ...meshLayers.map(() => '100% 100%')] : meshLayers.map(() => '100% 100%');
+  const allRepeats = spec.patternUrl ? ['repeat', ...meshLayers.map(() => 'no-repeat')] : meshLayers.map(() => 'no-repeat');
 
   return {
-    ...(backgroundColor ? { backgroundColor } : {}),
+    backgroundColor: spec.baseBg,
     backgroundImage: allLayers.join(', '),
     backgroundSize: allSizes.join(', '),
     backgroundRepeat: allRepeats.join(', '),

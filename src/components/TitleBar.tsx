@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { Command, Eye, EyeOff, Lock, MonitorOff, ShieldCheck, VenetianMask } from 'lucide-react';
 import appIcon from '../assets/app-icon.png';
 
 interface Props {
@@ -8,8 +8,12 @@ interface Props {
   blockedCount?: number;
   showStatus?: boolean;
   privacyBlur: boolean;
+  streamerMode: boolean;
   hasPin: boolean;
   onTogglePrivacyBlur: () => void;
+  onToggleStreamerMode: () => void;
+  onActivateDecoy: () => void;
+  onOpenCommandPalette: () => void;
   onQuickLock: () => void;
 }
 
@@ -18,8 +22,12 @@ export function TitleBar({
   blockedCount,
   showStatus = true,
   privacyBlur,
+  streamerMode,
   hasPin,
   onTogglePrivacyBlur,
+  onToggleStreamerMode,
+  onActivateDecoy,
+  onOpenCommandPalette,
   onQuickLock,
 }: Props) {
   const [maximized, setMaximized] = useState(false);
@@ -45,22 +53,59 @@ export function TitleBar({
     };
   }, []);
 
+  const handleMinimize = () => {
+    void getCurrentWindow().minimize();
+  };
+
+  const handleToggleMax = () => {
+    void getCurrentWindow().toggleMaximize();
+  };
+
+  const handleClose = () => {
+    void getCurrentWindow().close();
+  };
+
   return (
     <header className="win-titlebar" dir="ltr">
       <div className="win-titlebar-left" data-tauri-drag-region>
         <img src={appIcon} alt={title} className="win-titlebar-icon" />
         <span className="win-titlebar-name">{title}</span>
         {showStatus && typeof blockedCount === 'number' && (
-          <span className="win-titlebar-pill" title="تعداد ردیاب‌های مسدودشده">
+          <span className="win-titlebar-pill" title="تعداد ردیاب‌های مسدودشده توسط هسته Rust">
             <ShieldCheck size={12} />
             <span>{blockedCount} blocked</span>
           </span>
         )}
       </div>
 
-      <div className="win-titlebar-drag" data-tauri-drag-region onDoubleClick={() => void getCurrentWindow().toggleMaximize()} />
+      <div className="win-titlebar-drag" data-tauri-drag-region onDoubleClick={handleToggleMax} />
 
       <div className="win-titlebar-tools">
+        <button
+          type="button"
+          className="win-cmd-pill"
+          onClick={onOpenCommandPalette}
+          title="منوی دستورات سریع (Ctrl+K)"
+        >
+          <Command size={11} />
+          <span>Ctrl+K</span>
+        </button>
+        <button
+          type="button"
+          className={`win-tool-btn ${streamerMode ? 'active' : ''}`}
+          onClick={onToggleStreamerMode}
+          title={streamerMode ? 'خروج از حالت استریمر (Alt+S)' : 'حالت استریمر: مخفی‌سازی پیش‌نمایش و شناسه‌ها (Alt+S)'}
+        >
+          <VenetianMask size={14} />
+        </button>
+        <button
+          type="button"
+          className="win-tool-btn"
+          onClick={onActivateDecoy}
+          title="پرده اضطراری یادداشت‌نویس (Boss Key — Alt+X)"
+        >
+          <MonitorOff size={13} />
+        </button>
         <button
           type="button"
           className={`win-tool-btn ${privacyBlur ? 'active' : ''}`}
@@ -80,7 +125,7 @@ export function TitleBar({
       </div>
 
       <div className="win-caption-group">
-        <button type="button" className="win-caption-btn" onClick={() => void getCurrentWindow().minimize()} aria-label="Minimize" title="Minimize">
+        <button type="button" className="win-caption-btn" onClick={handleMinimize} aria-label="Minimize" title="Minimize">
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
             <path d="M0.5 5H9.5" stroke="currentColor" strokeWidth="1.15" />
           </svg>
@@ -88,13 +133,18 @@ export function TitleBar({
         <button
           type="button"
           className="win-caption-btn"
-          onClick={() => void getCurrentWindow().toggleMaximize()}
+          onClick={handleToggleMax}
           aria-label={maximized ? 'Restore' : 'Maximize'}
           title={maximized ? 'Restore' : 'Maximize'}
         >
           {maximized ? (
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2.5 2.5V0.9H9.1V7.5H7.5M0.9 2.5H7.5V9.1H0.9Z" fill="none" stroke="currentColor" strokeWidth="1.05" />
+              <path
+                d="M2.5 2.5V0.9H9.1V7.5H7.5M0.9 2.5H7.5V9.1H0.9Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.05"
+              />
             </svg>
           ) : (
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -102,7 +152,7 @@ export function TitleBar({
             </svg>
           )}
         </button>
-        <button type="button" className="win-caption-btn close" onClick={() => void getCurrentWindow().close()} aria-label="Close" title="Close">
+        <button type="button" className="win-caption-btn close" onClick={handleClose} aria-label="Close" title="Close">
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
             <path d="M1.2 1.2L8.8 8.8M8.8 1.2L1.2 8.8" stroke="currentColor" strokeWidth="1.2" />
           </svg>

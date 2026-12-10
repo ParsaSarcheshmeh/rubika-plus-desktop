@@ -1,16 +1,21 @@
 import { useMemo, useState } from 'react';
 import {
+  ArchiveRestore,
   Bell,
   BellOff,
+  Download,
+  FileJson,
   FileText,
   Image as ImageIcon,
   Link2,
   Pin,
   Search,
   ShieldCheck,
+  StickyNote,
   X,
 } from 'lucide-react';
 import { PeerAvatar, PeerBadges } from './PeerAvatar';
+import { exportChatToJson, exportChatToMarkdown, type VaultDeletedEntry } from '../utils/clientFeatures';
 import type { ChatDialog, PrivacySnapshot } from '../types';
 
 interface Props {
@@ -18,12 +23,16 @@ interface Props {
   open: boolean;
   muted: boolean;
   privacy: PrivacySnapshot | null;
+  localNote: string;
+  deletedArchive: VaultDeletedEntry[];
+  onChangeLocalNote: (note: string) => void;
   onClose: () => void;
   onToggleMute: () => void;
   onTogglePinChat: () => void;
   onOpenSearch: () => void;
   onOpenPrivacy: () => void;
   onJumpToMessage: (msgId: string) => void;
+  onToast: (msg: string) => void;
 }
 
 export function ChatInfoPanel({
@@ -31,14 +40,28 @@ export function ChatInfoPanel({
   open,
   muted,
   privacy,
+  localNote,
+  deletedArchive,
+  onChangeLocalNote,
   onClose,
   onToggleMute,
   onTogglePinChat,
   onOpenSearch,
   onOpenPrivacy,
   onJumpToMessage,
+  onToast,
 }: Props) {
-  const [mediaTab, setMediaTab] = useState<'links' | 'voice' | 'pinned'>('links');
+  const [mediaTab, setMediaTab] = useState<'media' | 'files' | 'links' | 'vault'>('media');
+
+  const mediaItems = useMemo(
+    () => chat.messages.filter((m) => m.media && ['photo', 'gif', 'sticker', 'video'].includes(m.media.kind)),
+    [chat.messages],
+  );
+
+  const fileItems = useMemo(
+    () => chat.messages.filter((m) => m.media && !['photo', 'gif', 'sticker', 'video'].includes(m.media.kind)),
+    [chat.messages],
+  );
 
   const linkItems = useMemo(() => {
     const out: { id: string; url: string; time: string }[] = [];
@@ -51,18 +74,6 @@ export function ChatInfoPanel({
     }
     return out;
   }, [chat.messages]);
-
-  const voiceItems = useMemo(
-    () =>
-      chat.messages.filter(
-        (m) =>
-          m.is_voice ||
-          m.media?.kind === 'voice' ||
-          m.media?.kind === 'audio' ||
-          m.text.startsWith('🎤 پیام صوتی (')
-      ),
-    [chat.messages]
-  );
 
   return (
     <aside className={`tg-info-panel ${open ? 'open' : ''}`}>
@@ -106,8 +117,10 @@ export function ChatInfoPanel({
           <div className="tg-info-section">
             <div className="tg-info-row">
               <div className="tg-info-row-val">
-                {chat.category === 'channel'
-                  ? 'کانال روبیکا'
+                {chat.is_official
+                  ? 'سرویس / حساب رسمی'
+                  : chat.category === 'channel'
+                  ? 'کانال عمومی'
                   : chat.category === 'group'
                   ? 'گروه گفتگو'
                   : chat.category === 'bot'
@@ -117,75 +130,137 @@ export function ChatInfoPanel({
               <div className="tg-info-row-lbl">نوع گفتگو</div>
             </div>
             <div className="tg-info-row">
-              <div className="tg-info-row-val" dir="ltr" style={{ textAlign: 'right' }}>
-                @{chat.id}
+              <div className="tg-info-row-val streamer-redact" dir="ltr" style={{ textAlign: 'right' }}>
+                {chat.handle || `@${chat.id}`}
               </div>
-              <div className="tg-info-row-lbl">شناسه یکتا</div>
-            </div>
-            <div className="tg-info-row">
-              <div className="tg-info-row-val">
-                {privacy?.ghost_mode ? 'فعال — تیک خواندن ارسال نمی‌شود' : 'غیرفعال'}
-              </div>
-              <div className="tg-info-row-lbl">سپر حریم خصوصی</div>
+              <div className="tg-info-row-lbl">{chat.handle ? 'نام کاربری' : 'شناسه گفتگو'}</div>
             </div>
           </div>
 
+          {/* Private Local Scratchpad Note */}
+          <div className="tg-info-note-box">
+            <div className="tg-info-note-head">
+              <StickyNote size={14} color="var(--tg-accent)" />
+              <span>یادداشت محرمانه محلی (هرگز ارسال نمی‌شود)</span>
+            </div>
+            <textarea
+              className="tg-info-note-input"
+              rows={3}
+              placeholder="مثلاً شماره کارت، یادآوری قرار، یا نکات مهم درباره این مخاطب..."
+              value={localNote}
+              onChange={(e) => onChangeLocalNote(e.target.value)}
+            />
+          </div>
+
+          {/* Export Chat Tools */}
+          <div className="tg-info-export-row">
+            <button
+              type="button"
+              className="tg-info-export-btn"
+              onClick={() => {
+                exportChatToMarkdown(chat);
+                onToast('خروجی Markdown گفتگو دانلود شد');
+              }}
+            >
+              <Download size={14} />
+              <span>خروجی Markdown</span>
+            </button>
+            <button
+              type="button"
+              className="tg-info-export-btn"
+              onClick={() => {
+                exportChatToJson(chat);
+                onToast('خروجی JSON گفتگو دانلود شد');
+              }}
+            >
+              <FileJson size={14} />
+              <span>خروجی JSON</span>
+            </button>
+          </div>
+
           <div className="tg-shared-tabs">
+            <button className={`tg-shared-tab ${mediaTab === 'media' ? 'active' : ''}`} onClick={() => setMediaTab('media')}>
+              <ImageIcon size={13} />
+              <span>رسانه ({mediaItems.length})</span>
+            </button>
+            <button className={`tg-shared-tab ${mediaTab === 'files' ? 'active' : ''}`} onClick={() => setMediaTab('files')}>
+              <FileText size={13} />
+              <span>فایل ({fileItems.length})</span>
+            </button>
             <button className={`tg-shared-tab ${mediaTab === 'links' ? 'active' : ''}`} onClick={() => setMediaTab('links')}>
-              <Link2 size={14} />
+              <Link2 size={13} />
               <span>لینک ({linkItems.length})</span>
             </button>
-            <button className={`tg-shared-tab ${mediaTab === 'voice' ? 'active' : ''}`} onClick={() => setMediaTab('voice')}>
-              <ImageIcon size={14} />
-              <span>صوت ({voiceItems.length})</span>
-            </button>
-            <button className={`tg-shared-tab ${mediaTab === 'pinned' ? 'active' : ''}`} onClick={() => setMediaTab('pinned')}>
-              <FileText size={14} />
-              <span>پیام ({chat.messages.length})</span>
+            <button className={`tg-shared-tab ${mediaTab === 'vault' ? 'active' : ''}`} onClick={() => setMediaTab('vault')}>
+              <ArchiveRestore size={13} />
+              <span>ضدحذف ({deletedArchive.length})</span>
             </button>
           </div>
 
           <div className="tg-shared-body">
-            {mediaTab === 'links' &&
-              (linkItems.length > 0 ? (
+            {mediaTab === 'media' && (
+              mediaItems.length > 0 ? (
+                <div className="tg-shared-list">
+                  {mediaItems.map((m) => (
+                    <button key={m.id} className="tg-shared-item" onClick={() => onJumpToMessage(m.id)}>
+                      <ImageIcon size={15} color="var(--tg-accent)" />
+                      <span className="tg-shared-item-title">{m.media?.file_name || 'تصویر / رسانه'}</span>
+                      <span className="tg-shared-item-time">{m.time}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="tg-shared-empty">رسانه‌ای در این گفتگو وجود ندارد</div>
+              )
+            )}
+            {mediaTab === 'files' && (
+              fileItems.length > 0 ? (
+                <div className="tg-shared-list">
+                  {fileItems.map((m) => (
+                    <button key={m.id} className="tg-shared-item" onClick={() => onJumpToMessage(m.id)}>
+                      <FileText size={15} color="var(--tg-accent)" />
+                      <span className="tg-shared-item-title">{m.media?.file_name || 'فایل'}</span>
+                      <span className="tg-shared-item-time">{m.time}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="tg-shared-empty">فایلی ارسال نشده است</div>
+              )
+            )}
+            {mediaTab === 'links' && (
+              linkItems.length > 0 ? (
                 <div className="tg-shared-list">
                   {linkItems.map((l, idx) => (
                     <button key={`${l.id}-${idx}`} className="tg-shared-item" onClick={() => onJumpToMessage(l.id)}>
                       <Link2 size={15} color="var(--tg-accent)" />
-                      <span className="tg-shared-item-title" dir="ltr">
-                        {l.url}
-                      </span>
+                      <span className="tg-shared-item-title" dir="ltr">{l.url}</span>
                       <span className="tg-shared-item-time">{l.time}</span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <div className="tg-shared-empty">لینکی ثبت نشده است</div>
-              ))}
-            {mediaTab === 'voice' &&
-              (voiceItems.length > 0 ? (
+                <div className="tg-shared-empty">لینکی پیدا نشد</div>
+              )
+            )}
+            {mediaTab === 'vault' && (
+              deletedArchive.length > 0 ? (
                 <div className="tg-shared-list">
-                  {voiceItems.map((v) => (
-                    <button key={v.id} className="tg-shared-item" onClick={() => onJumpToMessage(v.id)}>
-                      <FileText size={15} color="var(--tg-accent)" />
-                      <span className="tg-shared-item-title">{v.media?.file_name || v.text}</span>
-                      <span className="tg-shared-item-time">{v.time}</span>
-                    </button>
+                  {deletedArchive.map((d) => (
+                    <div key={d.messageId} className="vault-deleted-card">
+                      <div className="vault-deleted-head">
+                        <span>{d.sender}</span>
+                        <span>حذف‌شده • {d.detectedAt}</span>
+                      </div>
+                      <div className="vault-deleted-text">{d.text}</div>
+                    </div>
                   ))}
                 </div>
               ) : (
-                <div className="tg-shared-empty">پیام صوتی ارسال نشده است</div>
-              ))}
-            {mediaTab === 'pinned' && (
-              <div className="tg-shared-list">
-                {chat.messages.slice(-5).map((m) => (
-                  <button key={m.id} className="tg-shared-item" onClick={() => onJumpToMessage(m.id)}>
-                    <FileText size={15} color="var(--tg-accent)" />
-                    <span className="tg-shared-item-title">{m.text || m.media?.file_name || 'پیام'}</span>
-                    <span className="tg-shared-item-time">{m.time}</span>
-                  </button>
-                ))}
-              </div>
+                <div className="tg-shared-empty">
+                  اگر پیامی پس از مشاهده توسط فرستنده حذف شود، نسخه محلی آن اینجا حفظ می‌شود.
+                </div>
+              )
             )}
           </div>
         </div>

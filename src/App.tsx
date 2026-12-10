@@ -9,9 +9,11 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronUp,
+  Clock,
   Download,
   Film,
   Forward,
+  History,
   LayoutGrid,
   Menu,
   MessageSquare,
@@ -31,14 +33,20 @@ import {
   Send,
   ShieldCheck,
   Smile,
+  Star,
   Trash2,
   UploadCloud,
   X,
+  Zap,
 } from 'lucide-react';
+import { BookmarksDrawer } from './components/BookmarksDrawer';
 import { ChatInfoPanel } from './components/ChatInfoPanel';
+import { CommandPalette, type PaletteAction } from './components/CommandPalette';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
+import { DecoyScreen } from './components/DecoyScreen';
 import { ForwardModal } from './components/ForwardModal';
 import { LinkGuardModal } from './components/LinkGuardModal';
+import { LivingWallpaper } from './components/LivingWallpaper';
 import { LockScreen } from './components/LockScreen';
 import { LoginView } from './components/LoginView';
 import { MediaBubble } from './components/MediaBubble';
@@ -48,12 +56,38 @@ import { PrivacyDrawer } from './components/PrivacyDrawer';
 import { RubikaCallsModal } from './components/RubikaCallsModal';
 import { RubikaVoiceChatOverlay } from './components/RubikaVoiceChatOverlay';
 import { SettingsModal } from './components/SettingsModal';
+import { SnippetsModal } from './components/SnippetsModal';
 import { TitleBar } from './components/TitleBar';
-import { computeWallpaperStyle } from './utils/proceduralWallpaper';
+import {
+  exportChatToMarkdown,
+  loadBookmarks,
+  loadChatNotes,
+  loadFavoriteChats,
+  loadPowerSettings,
+  loadSnippets,
+  loadVault,
+  prepareUploadFile,
+  reconcileChatVault,
+  saveBookmarks,
+  saveChatNotes,
+  saveFavoriteChats,
+  savePowerSettings,
+  saveSnippets,
+  saveVault,
+  type BookmarkItem,
+  type ChatVaultState,
+  type ClientPowerSettings,
+  type QuickSnippet,
+  type ScheduledMessage,
+} from './utils/clientFeatures';
 import type { ChatDialog, ChatMessage, PrivacySnapshot, RubikaVoiceChatSession, StoredSession } from './types';
+
+const APP_STORAGE_KEY = 'rubika';
 
 const FOLDERS = [
   { id: 'all', label: 'همه' },
+  { id: 'unread', label: 'خوانده‌نشده' },
+  { id: 'fav', label: 'علاقه‌مندی' },
   { id: 'private', label: 'شخصی' },
   { id: 'group', label: 'گروه‌ها' },
   { id: 'channel', label: 'کانال‌ها' },
@@ -181,6 +215,88 @@ export function App() {
   const [showCallsModal, setShowCallsModal] = useState(false);
   const [activeVc, setActiveVc] = useState<RubikaVoiceChatSession | null>(null);
   const [toast, setToast] = useState('');
+
+  // Client-side Power & Privacy Superpowers
+  const [power, setPower] = useState<ClientPowerSettings>(() => loadPowerSettings(APP_STORAGE_KEY));
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() => loadBookmarks(APP_STORAGE_KEY));
+  const [chatNotes, setChatNotes] = useState<Record<string, string>>(() => loadChatNotes(APP_STORAGE_KEY));
+  const [snippets, setSnippets] = useState<QuickSnippet[]>(() => loadSnippets(APP_STORAGE_KEY));
+  const [favoriteChats, setFavoriteChats] = useState<Record<string, boolean>>(() => loadFavoriteChats(APP_STORAGE_KEY));
+  const [vault, setVault] = useState<Record<string, ChatVaultState>>(() => loadVault(APP_STORAGE_KEY));
+  const [scheduledQueue, setScheduledQueue] = useState<ScheduledMessage[]>([]);
+  const [showScheduleMenu, setShowScheduleMenu] = useState(false);
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'audio' | 'file' | 'link'>('all');
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [decoyOpen, setDecoyOpen] = useState(false);
+  const [openEditHistoryId, setOpenEditHistoryId] = useState<string | null>(null);
+  const [, setClockTick] = useState(0);
+
+  const updatePower = useCallback((next: ClientPowerSettings) => {
+    setPower(next);
+    savePowerSettings(APP_STORAGE_KEY, next);
+  }, []);
+
+  const updateSnippets = useCallback((next: QuickSnippet[]) => {
+    setSnippets(next);
+    saveSnippets(APP_STORAGE_KEY, next);
+  }, []);
+
+  const updateChatNote = useCallback((chatId: string, note: string) => {
+    setChatNotes((prev) => {
+      const next = { ...prev, [chatId]: note };
+      saveChatNotes(APP_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const toggleFavoriteChat = useCallback((dialog: ChatDialog) => {
+    setFavoriteChats((prev) => {
+      const next = { ...prev, [dialog.id]: !prev[dialog.id] };
+      saveFavoriteChats(APP_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const toggleBookmarkMessage = useCallback((chat: ChatDialog, msg: ChatMessage) => {
+    setBookmarks((prev) => {
+      const exists = prev.some((b) => b.chatId === chat.id && b.messageId === msg.id);
+      const next = exists
+        ? prev.filter((b) => !(b.chatId === chat.id && b.messageId === msg.id))
+        : [
+            {
+              id: `${chat.id}:${msg.id}`,
+              chatId: chat.id,
+              chatTitle: chat.title,
+              messageId: msg.id,
+              sender: msg.sender,
+              text: msg.text || msg.media?.file_name || 'پیام رسانه‌ای',
+              time: msg.time,
+              savedAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+            },
+            ...prev,
+          ];
+      saveBookmarks(APP_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const syncVaultForChat = useCallback(
+    (chatId: string, msgs: ChatMessage[]) => {
+      if (!power.antiDeleteEnabled || !chatId || msgs.length === 0) return;
+      setVault((prev) => {
+        const { nextVault, newlyDeleted, newlyEdited } = reconcileChatVault(prev, chatId, msgs);
+        if (nextVault !== prev) {
+          saveVault(APP_STORAGE_KEY, nextVault);
+          if (newlyDeleted > 0) setToast(`آرشیو ضدحذف: ${newlyDeleted} پیام حذف‌شده حفظ شد 🛡️`);
+          else if (newlyEdited > 0) setToast('آرشیو ضدحذف: نسخه قبلی پیام ویرایش‌شده ثبت شد');
+        }
+        return nextVault;
+      });
+    },
+    [power.antiDeleteEnabled],
+  );
 
   const scrollBoxRef = useRef<HTMLDivElement>(null);
   const messagesColRef = useRef<HTMLDivElement>(null);
@@ -331,7 +447,23 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        setDecoyOpen((v) => !v);
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        updatePower({ ...power, streamerMode: !power.streamerMode });
+        showToast(!power.streamerMode ? 'حالت استریمر فعال شد 🎭' : 'حالت استریمر غیرفعال شد');
+        return;
+      }
       if (e.key === 'Escape') {
+        if (decoyOpen) return setDecoyOpen(false);
+        if (cmdOpen) return setCmdOpen(false);
+        if (bookmarksOpen) return setBookmarksOpen(false);
+        if (snippetsOpen) return setSnippetsOpen(false);
+        if (showScheduleMenu) return setShowScheduleMenu(false);
         if (lightbox) return setLightbox(null);
         if (contextMenu) return setContextMenu(null);
         if (pendingUrl) return setPendingUrl(null);
@@ -344,6 +476,7 @@ export function App() {
         if (chatSearchOpen) {
           setChatSearchOpen(false);
           setChatSearchQuery('');
+          setMediaFilter('all');
           return;
         }
         if (editingMsg) return setEditingMsg(null);
@@ -355,7 +488,7 @@ export function App() {
         setTimeout(() => chatSearchInputRef.current?.focus(), 20);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setCmdOpen((v) => !v);
       } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const list = sortedFilteredDialogsRef.current;
         if (list.length > 0) {
@@ -370,6 +503,14 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    decoyOpen,
+    cmdOpen,
+    bookmarksOpen,
+    snippetsOpen,
+    showScheduleMenu,
+    power,
+    updatePower,
+    showToast,
     lightbox,
     contextMenu,
     pendingUrl,
@@ -385,27 +526,35 @@ export function App() {
   ]);
 
   const unreadByFolder = useMemo(() => {
-    const map: Record<string, number> = { all: 0, private: 0, group: 0, channel: 0, bot: 0 };
+    const map: Record<string, number> = { all: 0, unread: 0, fav: 0, private: 0, group: 0, channel: 0, bot: 0 };
     for (const d of dialogs) {
       if (d.unread > 0) {
         map.all += d.unread;
+        map.unread += d.unread;
+        if (favoriteChats[d.id]) map.fav += d.unread;
         if (d.category in map) map[d.category] += d.unread;
       }
     }
     return map;
-  }, [dialogs]);
+  }, [dialogs, favoriteChats]);
 
   const sortedFilteredDialogs = useMemo(() => {
     const filtered = dialogs.filter((d) => {
-      if (folder !== 'all' && d.category !== folder) return false;
+      if (folder === 'unread' && d.unread <= 0) return false;
+      else if (folder === 'fav' && !favoriteChats[d.id]) return false;
+      else if (folder !== 'all' && folder !== 'unread' && folder !== 'fav' && d.category !== folder) return false;
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         return d.title.toLowerCase().includes(q) || d.last_message.toLowerCase().includes(q);
       }
       return true;
     });
-    return [...filtered].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
-  }, [dialogs, folder, search]);
+    return [...filtered].sort((a, b) => {
+      const favDiff = Number(Boolean(favoriteChats[b.id])) - Number(Boolean(favoriteChats[a.id]));
+      if (favDiff !== 0) return favDiff;
+      return Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+    });
+  }, [dialogs, folder, search, favoriteChats]);
 
   const activeChat = useMemo(
     () => dialogs.find((d) => d.id === activeId) ?? sortedFilteredDialogs[0] ?? null,
@@ -428,11 +577,94 @@ export function App() {
 
   const messages = activeChat?.messages ?? [];
 
+  useEffect(() => {
+    if (activeChat?.id && activeChat.messages.length > 0) {
+      syncVaultForChat(activeChat.id, activeChat.messages);
+    }
+  }, [activeChat?.id, activeChat?.messages, syncVaultForChat]);
+
+  const visibleMessages = useMemo(() => {
+    if (mediaFilter === 'all') return messages;
+    return messages.filter((m) => {
+      if (mediaFilter === 'photo') return Boolean(m.media && ['photo', 'gif', 'sticker', 'video'].includes(m.media.kind));
+      if (mediaFilter === 'audio') return Boolean(m.is_voice || (m.media && ['voice', 'audio'].includes(m.media.kind)));
+      if (mediaFilter === 'file') return Boolean(m.media && !['photo', 'gif', 'sticker', 'video', 'voice', 'audio'].includes(m.media.kind));
+      if (mediaFilter === 'link') return /https?:\/\/[^\s]+/i.test(m.text);
+      return true;
+    });
+  }, [messages, mediaFilter]);
+
+  const snippetSuggestions = useMemo(() => {
+    if (!draft.startsWith('/')) return [];
+    const q = draft.slice(1).trim().toLowerCase();
+    return snippets
+      .filter((s) => !q || s.trigger.toLowerCase().includes(q) || s.title.toLowerCase().includes(q))
+      .slice(0, 6);
+  }, [draft, snippets]);
+
+  const sendDirectTextToChat = useCallback(
+    async (targetChatId: string, text: string) => {
+      const msg = await invoke<ChatMessage>('send_chat_message', {
+        chatId: targetChatId,
+        text,
+        replyTo: null,
+      });
+      setNewMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+      if (session?.prefs?.sound_enabled) playSubtlePop();
+      setDialogs((prev) =>
+        prev.map((d) =>
+          d.id === targetChatId
+            ? { ...d, last_message: msg.text, last_time: msg.time, messages: [...d.messages, msg] }
+            : d,
+        ),
+      );
+    },
+    [session?.prefs?.sound_enabled],
+  );
+
+  useEffect(() => {
+    if (scheduledQueue.length === 0) return;
+    const interval = setInterval(() => {
+      const now = Date.now();
+      setClockTick((t) => t + 1);
+      setScheduledQueue((prev) => {
+        const due = prev.filter((item) => item.sendAt <= now);
+        if (due.length === 0) return prev;
+        for (const item of due) {
+          void sendDirectTextToChat(item.chatId, item.text)
+            .then(() => showToast(`پیام زمان‌بندی‌شده به ${item.chatTitle} ارسال شد ⏰`))
+            .catch((err) => showToast(String(err)));
+        }
+        return prev.filter((item) => item.sendAt > now);
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [scheduledQueue.length, sendDirectTextToChat, showToast]);
+
+  const scheduleCurrentDraft = (delayMins: number) => {
+    if (!activeChat) return;
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    setScheduledQueue((prev) => [
+      ...prev,
+      {
+        id: `sched-${Date.now()}`,
+        chatId: activeChat.id,
+        chatTitle: activeChat.title,
+        text: trimmed,
+        sendAt: Date.now() + delayMins * 60_000,
+      },
+    ]);
+    setCurrentDraft('');
+    setShowScheduleMenu(false);
+    showToast(`پیام برای ${delayMins} دقیقه دیگر زمان‌بندی شد ⏰`);
+  };
+
   const searchMatches = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
     if (!q) return [];
-    return messages.filter((m) => m.text.toLowerCase().includes(q)).map((m) => m.id);
-  }, [messages, chatSearchQuery]);
+    return visibleMessages.filter((m) => m.text.toLowerCase().includes(q)).map((m) => m.id);
+  }, [visibleMessages, chatSearchQuery]);
 
   const pinnedMessage = useMemo(() => {
     if (!activeChat || messages.length === 0) return null;
@@ -695,18 +927,21 @@ export function App() {
     }
     const targetChatId = activeChat.id;
     const caption = draft.trim();
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const result = String(reader.result || '');
-      const base64Data = result.includes(',') ? result.split(',')[1] : result;
+    void (async () => {
       try {
-        showToast(`در حال ارسال ${file.name}...`);
+        const prepared = await prepareUploadFile(file, power.stripExif);
+        if (prepared.stripped) {
+          updatePower({ ...power, exifStrippedCount: power.exifStrippedCount + 1 });
+          showToast(`متادیتا و EXIF تصویر پاک‌سازی شد 🛡️ در حال ارسال ${file.name}...`);
+        } else {
+          showToast(`در حال ارسال ${file.name}...`);
+        }
         lockBottomWindow(1500);
         const msg = await invoke<ChatMessage>('send_rubika_file', {
           chatId: targetChatId,
           fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          base64Data,
+          mimeType: prepared.mimeType,
+          base64Data: prepared.base64Data,
           caption,
         });
         setCurrentDraft('');
@@ -722,8 +957,7 @@ export function App() {
       } catch (err) {
         showToast(String(err));
       }
-    };
-    reader.readAsDataURL(file);
+    })();
   };
 
   const handleFileChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -866,6 +1100,134 @@ export function App() {
   const animClass = prefs && prefs.animations_enabled === false ? 'no-anim' : '';
   const hoverClass = prefs && prefs.show_hover_tools === false ? 'hide-hover-tools' : '';
   const blurClass = prefs?.privacy_blur ? 'privacy-veil' : '';
+  const streamerClass = power.streamerMode ? 'streamer-mode' : '';
+  const spoilerClass = power.spoilerMedia ? 'spoiler-media-on' : '';
+
+  const toggleGhostQuick = async () => {
+    if (!privacy) return;
+    try {
+      const next = await invoke<PrivacySnapshot>('set_privacy_options', {
+        ghostMode: !privacy.ghost_mode,
+        stripFingerprints: privacy.strip_fingerprints,
+      });
+      setPrivacy(next);
+      showToast(next.ghost_mode ? 'حالت روح فعال شد 👻' : 'حالت روح غیرفعال شد');
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const paletteActions: PaletteAction[] = [
+    {
+      id: 'theme',
+      label: theme === 'dark' ? 'تغییر به پوسته روشن' : 'تغییر به پوسته تاریک',
+      hint: 'تغییر فوری روشنایی محیط',
+      keywords: 'theme dark light پوسته تاریک روشن',
+      icon: 'theme',
+      onRun: () => void toggleTheme(),
+    },
+    {
+      id: 'ghost',
+      label: privacy?.ghost_mode ? 'غیرفعال کردن حالت روح' : 'فعال کردن حالت روح (Ghost Mode)',
+      hint: 'مخفی‌سازی تیک خواندن و وضعیت تایپ',
+      keywords: 'ghost روح حریم خصوصی',
+      icon: 'ghost',
+      onRun: () => void toggleGhostQuick(),
+    },
+    {
+      id: 'streamer',
+      label: power.streamerMode ? 'خروج از حالت استریمر' : 'فعال کردن حالت استریمر (Alt+S)',
+      hint: 'محو کردن پیش‌نمایش پیام‌ها و شناسه‌ها',
+      keywords: 'streamer privacy استریمر مخفی',
+      icon: 'streamer',
+      onRun: () => {
+        updatePower({ ...power, streamerMode: !power.streamerMode });
+        showToast(!power.streamerMode ? 'حالت استریمر فعال شد 🎭' : 'حالت استریمر غیرفعال شد');
+      },
+    },
+    {
+      id: 'spoiler',
+      label: power.spoilerMedia ? 'غیرفعال کردن محافظ اسپویلر رسانه‌ها' : 'فعال کردن محافظ اسپویلر رسانه‌ها',
+      hint: 'تار کردن خودکار عکس‌ها تا زمان رفتن ماوس',
+      keywords: 'spoiler blur media اسپویلر تار',
+      icon: 'spoiler',
+      onRun: () => {
+        updatePower({ ...power, spoilerMedia: !power.spoilerMedia });
+        showToast(!power.spoilerMedia ? 'محافظ اسپویلر فعال شد' : 'محافظ اسپویلر غیرفعال شد');
+      },
+    },
+    {
+      id: 'decoy',
+      label: 'فعال کردن پرده اضطراری (Boss Key — Alt+X)',
+      hint: 'نمایش صفحه یادداشت‌نویس بی‌خطر',
+      keywords: 'boss decoy panic پرده اضطراری',
+      icon: 'decoy',
+      onRun: () => setDecoyOpen(true),
+    },
+    {
+      id: 'bookmarks',
+      label: `باز کردن پیام‌های نشان‌شده (${bookmarks.length})`,
+      hint: 'مشاهده پیام‌های ذخیره‌شده محلی',
+      keywords: 'bookmark star نشان‌شده',
+      icon: 'bookmarks',
+      onRun: () => setBookmarksOpen(true),
+    },
+    {
+      id: 'snippets',
+      label: 'مدیریت پاسخ‌های آماده (/snippets)',
+      hint: 'ویرایش و درج متن‌های پرکاربرد',
+      keywords: 'snippet template پاسخ آماده',
+      icon: 'snippets',
+      onRun: () => setSnippetsOpen(true),
+    },
+    ...(activeChat
+      ? [
+          {
+            id: 'export',
+            label: `خروجی Markdown از «${activeChat.title}»`,
+            hint: 'ذخیره تاریخچه گفتگو روی سیستم',
+            keywords: 'export markdown backup خروجی',
+            icon: 'export' as const,
+            onRun: () => {
+              exportChatToMarkdown(activeChat);
+              showToast('خروجی Markdown گفتگو دانلود شد');
+            },
+          },
+        ]
+      : []),
+    {
+      id: 'calls',
+      label: 'تماس‌ها و ویس‌چت روبیکا',
+      hint: 'شروع یا پیوستن به ویس‌چت و تماس وب',
+      keywords: 'call voice video تماس',
+      icon: 'calls',
+      onRun: () => setShowCallsModal(true),
+    },
+    {
+      id: 'settings',
+      label: 'تنظیمات و استودیو پس‌زمینه زنده',
+      hint: 'شخصی‌سازی ظاهر، EXIF و امنیت',
+      keywords: 'settings wallpaper تنظیمات پس‌زمینه',
+      icon: 'settings',
+      onRun: () => setShowSettings(true),
+    },
+    {
+      id: 'privacy',
+      label: 'گزارش زنده فایروال و ردیاب‌ها',
+      hint: `${privacy?.blocked_count ?? 0} درخواست مسدودشده`,
+      keywords: 'firewall privacy فایروال سپر',
+      icon: 'privacy',
+      onRun: () => setShowPrivacy(true),
+    },
+    {
+      id: 'lock',
+      label: 'قفل فوری برنامه',
+      hint: 'نمایش صفحه رمز عبور محلی',
+      keywords: 'lock pin قفل',
+      icon: 'lock',
+      onRun: handleQuickLock,
+    },
+  ];
 
   if (!session || !session.mode) {
     return (
@@ -875,8 +1237,12 @@ export function App() {
           blockedCount={privacy?.blocked_count}
           showStatus={prefs?.show_titlebar_status ?? true}
           privacyBlur={Boolean(prefs?.privacy_blur)}
+          streamerMode={power.streamerMode}
           hasPin={Boolean(session?.has_pin)}
           onTogglePrivacyBlur={() => void togglePrivacyBlur()}
+          onToggleStreamerMode={() => updatePower({ ...power, streamerMode: !power.streamerMode })}
+          onActivateDecoy={() => setDecoyOpen(true)}
+          onOpenCommandPalette={() => setCmdOpen(true)}
           onQuickLock={handleQuickLock}
         />
         <div className="app-viewport">
@@ -885,28 +1251,40 @@ export function App() {
         {locked && (
           <LockScreen appName="روبیکا" onUnlocked={() => setLocked(false)} onPanicWipe={() => void handleLogout()} />
         )}
+        <DecoyScreen open={decoyOpen} onExit={() => setDecoyOpen(false)} />
         {toast && <div className="toast-banner">{toast}</div>}
       </div>
     );
   }
 
-  const wallpaperClass = `wallpaper-${session.prefs?.wallpaper || 'doodles'}`;
-  const wallpaperStyle = computeWallpaperStyle(session.prefs, theme);
+  const wallpaperClass = `wallpaper-${session.prefs?.wallpaper || 'caspian_aurora'}`;
+  const activeChatVault = activeChat ? vault[activeChat.id] : undefined;
+  const activeScheduled = activeChat ? scheduledQueue.filter((s) => s.chatId === activeChat.id) : [];
 
   return (
-    <div className={`app-frame ${animClass} ${hoverClass} ${blurClass}`}>
+    <div className={`app-frame ${animClass} ${hoverClass} ${blurClass} ${streamerClass} ${spoilerClass}`}>
       <TitleBar
         title="روبیکا دسکتاپ — Rubika Client"
         blockedCount={privacy?.blocked_count}
         showStatus={session.prefs?.show_titlebar_status ?? true}
         privacyBlur={Boolean(session.prefs?.privacy_blur)}
+        streamerMode={power.streamerMode}
         hasPin={Boolean(session.has_pin)}
         onTogglePrivacyBlur={() => void togglePrivacyBlur()}
+        onToggleStreamerMode={() => {
+          updatePower({ ...power, streamerMode: !power.streamerMode });
+          showToast(!power.streamerMode ? 'حالت استریمر فعال شد 🎭' : 'حالت استریمر غیرفعال شد');
+        }}
+        onActivateDecoy={() => setDecoyOpen(true)}
+        onOpenCommandPalette={() => setCmdOpen(true)}
         onQuickLock={handleQuickLock}
       />
       <div
         className={`tg-shell app-viewport ${session.prefs?.compact_mode ? 'compact' : ''}`}
-        onClick={() => setContextMenu(null)}
+        onClick={() => {
+          setContextMenu(null);
+          setShowScheduleMenu(false);
+        }}
       >
       <aside className="tg-sidebar">
         <div className="tg-sidebar-head">
@@ -928,6 +1306,14 @@ export function App() {
               </button>
             )}
           </div>
+
+          <button
+            className="icon-btn"
+            onClick={() => setBookmarksOpen(true)}
+            title={`پیام‌های نشان‌شده (${bookmarks.length})`}
+          >
+            <Bookmark size={17} />
+          </button>
 
           <button className="shield-chip" onClick={() => setShowPrivacy(true)} title="سپر حریم خصوصی">
             <ShieldCheck size={14} />
@@ -970,6 +1356,7 @@ export function App() {
           {sortedFilteredDialogs.map((d) => {
             const chatDraft = drafts[d.id]?.trim();
             const isMuted = Boolean(mutedChats[d.id]);
+            const isFav = Boolean(favoriteChats[d.id]);
             const lastMsg = d.messages[d.messages.length - 1];
             const isSaved = d.id === 'saved';
 
@@ -981,7 +1368,7 @@ export function App() {
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setContextMenu({ kind: 'dialog', x: e.clientX, y: e.clientY, dialog: d, isMuted });
+                  setContextMenu({ kind: 'dialog', x: e.clientX, y: e.clientY, dialog: d, isMuted, isFavorite: isFav });
                 }}
               >
                 <PeerAvatar
@@ -1010,7 +1397,7 @@ export function App() {
                   </div>
 
                   <div className="tg-dialog-bottom">
-                    <span className="tg-dialog-preview">
+                    <span className="tg-dialog-preview streamer-redact">
                       {chatDraft ? (
                         <>
                           <span className="tg-draft-label">پیش‌نویس: </span>
@@ -1021,6 +1408,7 @@ export function App() {
                       )}
                     </span>
                     <div className="tg-dialog-badges">
+                      {isFav && <Star size={12} className="tg-fav-glyph" fill="currentColor" />}
                       {d.pinned && <Pin size={12} className="tg-pin-glyph" />}
                       {d.unread > 0 && (
                         <span className={`tg-unread-pill ${isMuted ? 'muted' : ''}`}>{d.unread}</span>
@@ -1036,7 +1424,6 @@ export function App() {
 
       <main
         className={`tg-stage ${wallpaperClass}`}
-        style={wallpaperStyle}
         onDragOver={(e) => {
           if (activeChat && section === 'messenger' && e.dataTransfer.types.includes('Files')) {
             e.preventDefault();
@@ -1051,6 +1438,7 @@ export function App() {
           if (f && activeChat && section === 'messenger') uploadLocalFile(f);
         }}
       >
+        <LivingWallpaper prefs={session.prefs} power={power} theme={theme} />
         {isDragOver && (
           <div className="tg-drop-overlay">
             <div className="tg-drop-card">
@@ -1210,10 +1598,34 @@ export function App() {
                   onClick={() => {
                     setChatSearchOpen(false);
                     setChatSearchQuery('');
+                    setMediaFilter('all');
                   }}
                 >
                   <X size={15} />
                 </button>
+              </div>
+            )}
+
+            {chatSearchOpen && (
+              <div className="tg-media-filter-bar">
+                {(
+                  [
+                    { id: 'all', label: 'همه' },
+                    { id: 'photo', label: 'تصویر و ویدیو' },
+                    { id: 'audio', label: 'صوت' },
+                    { id: 'file', label: 'فایل' },
+                    { id: 'link', label: 'لینک' },
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className={`tg-filter-chip ${mediaFilter === chip.id ? 'active' : ''}`}
+                    onClick={() => setMediaFilter(chip.id)}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
               </div>
             )}
 
@@ -1264,9 +1676,9 @@ export function App() {
                   <div className="tg-date-pill">تاریخچه گفتگو</div>
                 )}
 
-                {messages.map((m, idx) => {
-                  const prev = idx > 0 ? messages[idx - 1] : null;
-                  const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+                {visibleMessages.map((m, idx) => {
+                  const prev = idx > 0 ? visibleMessages[idx - 1] : null;
+                  const next = idx < visibleMessages.length - 1 ? visibleMessages[idx + 1] : null;
                   const isFirstInGroup = !prev || prev.outgoing !== m.outgoing || prev.sender !== m.sender;
                   const isLastInGroup = !next || next.outgoing !== m.outgoing || next.sender !== m.sender;
                   const isForwarded = m.text.startsWith('↪ هدایت‌شده از ');
@@ -1275,6 +1687,8 @@ export function App() {
                   const voiceMatch = displayBody.match(/^🎤 پیام صوتی \((.+)\)$/);
                   const isPlaying = playingVoiceId === m.id;
                   const isPinnedThis = pinnedMessage?.id === m.id;
+                  const isBookmarked = bookmarks.some((b) => b.chatId === activeChat.id && b.messageId === m.id);
+                  const editHistory = activeChatVault?.edits[m.id] ?? [];
                   const isNewMsg = Boolean(newMsgIds[m.id]);
 
                   return (
@@ -1300,6 +1714,7 @@ export function App() {
                           y: e.clientY,
                           message: m,
                           isPinned: isPinnedThis,
+                          isBookmarked,
                         });
                       }}
                     >
@@ -1377,7 +1792,22 @@ export function App() {
                             </div>
                           )}
                           <span className="tg-msg-time">
+                            {editHistory.length > 0 && (
+                              <button
+                                type="button"
+                                className="tg-edit-hist-btn"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenEditHistoryId((cur) => (cur === m.id ? null : m.id));
+                                }}
+                                title="مشاهده متن قبلی پیش از ویرایش"
+                              >
+                                <History size={11} />
+                                <span>نسخه قبلی</span>
+                              </button>
+                            )}
                             {editedIds[m.id] && <span className="tg-edited-tag">ویرایش‌شده</span>}
+                            {isBookmarked && <Bookmark size={11} fill="currentColor" color="var(--tg-accent)" />}
                             <span>{m.time}</span>
                             {m.outgoing &&
                               (m.status === 'sending' ? (
@@ -1387,6 +1817,17 @@ export function App() {
                               ))}
                           </span>
                         </div>
+
+                        {openEditHistoryId === m.id && editHistory.length > 0 && (
+                          <div className="tg-edit-hist-box">
+                            <div className="tg-edit-hist-title">تاریخچه محلی ویرایش‌ها:</div>
+                            {editHistory.map((h, hi) => (
+                              <div key={hi} className="tg-edit-hist-item">
+                                <span className="tg-edit-hist-time">{h.editedAt}:</span> {h.previousText}
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
                         {isLastInGroup && (
                           <svg className="tg-bubble-tail" viewBox="0 0 11 20" width="11" height="20" aria-hidden="true">
@@ -1407,6 +1848,16 @@ export function App() {
                         >
                           <Reply size={13} />
                         </button>
+                        <button
+                          className={`tg-hover-btn ${isBookmarked ? 'active' : ''}`}
+                          onClick={() => {
+                            toggleBookmarkMessage(activeChat, m);
+                            showToast(isBookmarked ? 'از نشان‌شده‌ها حذف شد' : 'در نشان‌شده‌های محلی ذخیره شد 🔖');
+                          }}
+                          title={isBookmarked ? 'حذف نشانک' : 'نشان کردن محلی'}
+                        >
+                          <Bookmark size={13} fill={isBookmarked ? 'currentColor' : 'none'} />
+                        </button>
                         <button className="tg-hover-btn" onClick={() => setForwardMsg(m)} title="هدایت">
                           <Forward size={13} />
                         </button>
@@ -1421,6 +1872,7 @@ export function App() {
                               y: r.bottom + 4,
                               message: m,
                               isPinned: isPinnedThis,
+                              isBookmarked,
                             });
                           }}
                           title="گزینه‌های بیشتر"
@@ -1473,6 +1925,64 @@ export function App() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {snippetSuggestions.length > 0 && (
+                  <div className="tg-snippet-popup" onClick={(e) => e.stopPropagation()}>
+                    {snippetSuggestions.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className="tg-snippet-item"
+                        onClick={() => {
+                          setCurrentDraft(s.body);
+                          composerRef.current?.focus();
+                        }}
+                      >
+                        <span className="snip-trigger" dir="ltr">/{s.trigger}</span>
+                        <span className="tg-snippet-preview">{s.body}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeScheduled.length > 0 && (
+                  <div className="tg-sched-bar">
+                    <Clock size={14} color="var(--tg-accent)" />
+                    <div className="tg-sched-list">
+                      {activeScheduled.map((item) => {
+                        const remSecs = Math.max(0, Math.ceil((item.sendAt - Date.now()) / 1000));
+                        const mins = Math.floor(remSecs / 60);
+                        const secs = String(remSecs % 60).padStart(2, '0');
+                        return (
+                          <div key={item.id} className="tg-sched-item">
+                            <span className="tg-sched-text">{item.text}</span>
+                            <span className="tg-sched-timer" dir="ltr">{mins}:{secs}</span>
+                            <button
+                              type="button"
+                              className="tg-sched-btn"
+                              onClick={() => {
+                                setScheduledQueue((prev) => prev.filter((x) => x.id !== item.id));
+                                void sendDirectTextToChat(item.chatId, item.text);
+                              }}
+                              title="ارسال فوری"
+                            >
+                              ارسال الان
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ width: 22, height: 22 }}
+                              onClick={() => setScheduledQueue((prev) => prev.filter((x) => x.id !== item.id))}
+                              title="لغو"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 
@@ -1554,9 +2064,43 @@ export function App() {
                         }
                       }}
                     />
-                    <button type="button" className="icon-btn" onClick={() => fileInputRef.current?.click()} title="پیوست فایل یا تصویر">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setSnippetsOpen(true)}
+                      title="پاسخ‌های آماده (یا تایپ / در پیام)"
+                    >
+                      <Zap size={18} />
+                    </button>
+                    <button type="button" className="icon-btn" onClick={() => fileInputRef.current?.click()} title="پیوست فایل یا تصویر (با حذف خودکار EXIF)">
                       <Paperclip size={19} />
                     </button>
+                    {draft.trim() && !editingMsg && (
+                      <div style={{ position: 'relative' }}>
+                        <button
+                          type="button"
+                          className={`icon-btn ${showScheduleMenu ? 'is-on' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowScheduleMenu((v) => !v);
+                          }}
+                          title="ارسال زمان‌بندی‌شده"
+                        >
+                          <Clock size={18} />
+                        </button>
+                        {showScheduleMenu && (
+                          <div className="tg-sched-menu" onClick={(e) => e.stopPropagation()}>
+                            <div className="tg-sched-menu-title">زمان‌بندی ارسال</div>
+                            {[1, 5, 15, 30].map((m) => (
+                              <button key={m} type="button" className="tg-ctx-item" onClick={() => scheduleCurrentDraft(m)}>
+                                <Clock size={14} />
+                                <span>{m} دقیقه دیگر</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -1590,6 +2134,9 @@ export function App() {
           open={showInfoPanel}
           muted={Boolean(mutedChats[activeChat.id])}
           privacy={privacy}
+          localNote={chatNotes[activeChat.id] ?? ''}
+          deletedArchive={activeChatVault?.deleted ?? []}
+          onChangeLocalNote={(note) => updateChatNote(activeChat.id, note)}
           onClose={() => setShowInfoPanel(false)}
           onToggleMute={() => {
             setMutedChats((prev) => ({ ...prev, [activeChat.id]: !prev[activeChat.id] }));
@@ -1599,6 +2146,7 @@ export function App() {
           onOpenSearch={() => setChatSearchOpen(true)}
           onOpenPrivacy={() => setShowPrivacy(true)}
           onJumpToMessage={(msgId) => jumpToMessage(msgId)}
+          onToast={showToast}
         />
       )}
 
@@ -1639,6 +2187,12 @@ export function App() {
           void navigator.clipboard.writeText(msg.text || msg.media?.file_name || '');
           showToast('متن پیام کپی شد');
         }}
+        onBookmark={(msg) => {
+          if (!activeChat) return;
+          const exists = bookmarks.some((b) => b.chatId === activeChat.id && b.messageId === msg.id);
+          toggleBookmarkMessage(activeChat, msg);
+          showToast(exists ? 'از نشان‌شده‌ها حذف شد' : 'در نشان‌شده‌های محلی ذخیره شد 🔖');
+        }}
         onPinMessage={(msg) => {
           if (!activeChat) return;
           const isSame = pinnedMessage?.id === msg.id;
@@ -1648,6 +2202,10 @@ export function App() {
         onForward={(msg) => setForwardMsg(msg)}
         onDelete={(msg) => void handleDeleteMessage(msg)}
         onToggleChatPin={(d) => void handleToggleChatPin(d)}
+        onToggleChatFavorite={(d) => {
+          toggleFavoriteChat(d);
+          showToast(favoriteChats[d.id] ? 'از علاقه‌مندی‌ها حذف شد' : 'به علاقه‌مندی محلی اضافه شد ⭐');
+        }}
         onToggleChatMute={(d) => {
           setMutedChats((prev) => ({ ...prev, [d.id]: !prev[d.id] }));
           showToast(mutedChats[d.id] ? 'اعلان گفتگو فعال شد' : 'گفتگو بی‌صدا شد');
@@ -1683,6 +2241,7 @@ export function App() {
         <SettingsModal
           session={session}
           privacy={privacy}
+          power={power}
           theme={theme}
           onClose={() => setShowSettings(false)}
           onToggleTheme={toggleTheme}
@@ -1691,12 +2250,50 @@ export function App() {
             applyPrefs(nextS);
           }}
           onUpdatePrivacy={setPrivacy}
+          onUpdatePower={updatePower}
           onOpenPrivacyDrawer={() => setShowPrivacy(true)}
           onLockNow={() => setLocked(true)}
           onToast={showToast}
           onLogout={handleLogout}
         />
       )}
+
+      <CommandPalette
+        open={cmdOpen}
+        dialogs={dialogs}
+        theme={theme}
+        actions={paletteActions}
+        onClose={() => setCmdOpen(false)}
+        onSelectChat={(chatId) => void selectChat(chatId)}
+      />
+
+      <BookmarksDrawer
+        open={bookmarksOpen}
+        bookmarks={bookmarks}
+        onClose={() => setBookmarksOpen(false)}
+        onJump={(chatId, msgId) => {
+          setSection('messenger');
+          void selectChat(chatId).then(() => setTimeout(() => jumpToMessage(msgId), 140));
+        }}
+        onRemove={(id) => {
+          const next = bookmarks.filter((b) => b.id !== id);
+          setBookmarks(next);
+          saveBookmarks(APP_STORAGE_KEY, next);
+        }}
+      />
+
+      <SnippetsModal
+        open={snippetsOpen}
+        snippets={snippets}
+        onClose={() => setSnippetsOpen(false)}
+        onSave={updateSnippets}
+        onInsert={(body) => {
+          setCurrentDraft(draft ? `${draft} ${body}` : body);
+          composerRef.current?.focus();
+        }}
+      />
+
+      <DecoyScreen open={decoyOpen} onExit={() => setDecoyOpen(false)} />
 
       {pendingUrl && (
         <LinkGuardModal rawUrl={pendingUrl} onClose={() => setPendingUrl(null)} onToast={showToast} />

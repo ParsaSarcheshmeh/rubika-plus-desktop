@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Bell,
   Dices,
   FileJson,
   HardDrive,
+  ImagePlus,
   KeyRound,
   LogOut,
   Palette,
@@ -17,22 +18,27 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { LivingWallpaper } from './LivingWallpaper';
 import {
   computeWallpaperStyle,
   CURATED_THEMES,
+  normalizePatternId,
   PROCEDURAL_WALLPAPERS,
   type CuratedThemePreset,
 } from '../utils/proceduralWallpaper';
+import { compressCustomWallpaper, type ClientPowerSettings } from '../utils/clientFeatures';
 import type { AppPreferences, PrivacySnapshot, StoredSession } from '../types';
 
 interface Props {
   session: StoredSession;
   privacy: PrivacySnapshot;
+  power: ClientPowerSettings;
   theme: 'light' | 'dark';
   onClose: () => void;
   onToggleTheme: () => void;
   onUpdateSession: (s: StoredSession) => void;
   onUpdatePrivacy: (p: PrivacySnapshot) => void;
+  onUpdatePower: (p: ClientPowerSettings) => void;
   onOpenPrivacyDrawer: () => void;
   onLockNow: () => void;
   onToast: (msg: string) => void;
@@ -42,11 +48,11 @@ interface Props {
 const ACCENTS = [
   { name: 'آبی روبیکا', value: '#1e88e5' },
   { name: 'آبی تلگرامی', value: '#2aabee' },
-  { name: 'فیروزه‌ای', value: '#06b6d4' },
+  { name: 'آبی اقیانوسی', value: '#06b6d4' },
   { name: 'بنفش کیهانی', value: '#8b5cf6' },
-  { name: 'نیلی', value: '#5e35b1' },
-  { name: 'زرشکی', value: '#e11d48' },
-  { name: 'کهربایی', value: '#f59e0b' },
+  { name: 'بنفش عمیق', value: '#7c3aed' },
+  { name: 'یاقوتی', value: '#e11d48' },
+  { name: 'کهربایی', value: '#d97706' },
 ];
 
 const BUBBLE_THEMES = [
@@ -59,15 +65,15 @@ const BUBBLE_THEMES = [
   { id: 'forest', label: 'سبز جنگلی' },
 ];
 
-const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#1e88e5', '#8b5cf6', '#38bdf8', '#f59e0b'];
+const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#1e88e5', '#8b5cf6', '#38bdf8', '#d97706'];
 const WALLPAPER_CANVAS_TINTS = [
   { id: '', label: 'خودکار' },
-  { id: '#080a1a', label: 'فضای کهکشانی' },
-  { id: '#071622', label: 'اقیانوس شب' },
-  { id: '#130f1e', label: 'سحابی بنفش' },
-  { id: '#d9ebff', label: 'آبی روشن' },
-  { id: '#e1f2ef', label: 'فیروزه‌ای' },
-  { id: '#f5ebd8', label: 'کاغذی' },
+  { id: '#08242b', label: 'فیروزه شب' },
+  { id: '#061a23', label: 'شفق عمیق' },
+  { id: '#0b1024', label: 'کویر شب' },
+  { id: '#d7f0e5', label: 'باغ زمرد' },
+  { id: '#d6ebfa', label: 'آسمانی' },
+  { id: '#f5ebd8', label: 'کاغذ کاهی' },
 ];
 
 const FONTS = [
@@ -80,11 +86,13 @@ const FONTS = [
 export function SettingsModal({
   session,
   privacy,
+  power,
   theme,
   onClose,
   onToggleTheme,
   onUpdateSession,
   onUpdatePrivacy,
+  onUpdatePower,
   onOpenPrivacyDrawer,
   onLockNow,
   onToast,
@@ -93,12 +101,11 @@ export function SettingsModal({
   const [tab, setTab] = useState<'appearance' | 'privacy' | 'behavior' | 'account'>('appearance');
   const [prefs, setPrefs] = useState<AppPreferences>(session.prefs);
   const [pinInput, setPinInput] = useState('');
-  const [cacheBytes, setCacheBytes] = useState(0);
+  const [cacheBytes, setCacheBytes] = useState<number>(0);
+  const wpFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    void invoke<number>('get_media_cache_size')
-      .then(setCacheBytes)
-      .catch(() => {});
+    void invoke<number>('get_media_cache_size').then(setCacheBytes).catch(() => {});
   }, []);
 
   const commitPrefs = async (next: AppPreferences) => {
@@ -107,10 +114,17 @@ export function SettingsModal({
     onUpdateSession(updated);
   };
 
-  const handleClearCache = async () => {
-    const freed = await invoke<number>('clear_media_cache');
-    setCacheBytes(0);
-    onToast(`کش رسانه‌ها پاک شد (${(freed / (1024 * 1024)).toFixed(2)} MB)`);
+  const handleUploadWallpaper = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressCustomWallpaper(file);
+      onUpdatePower({ ...power, customWallpaperUrl: dataUrl });
+      onToast('تصویر پس‌زمینه دلخواه اعمال شد');
+    } catch (err) {
+      onToast(String(err));
+    }
   };
 
   const toggleGhost = async () => {
@@ -145,7 +159,10 @@ export function SettingsModal({
   };
 
   const handleRemovePin = async () => {
-    const updated = await invoke<StoredSession>('set_app_pin', { pin: null, autoLockMins: 0 });
+    const updated = await invoke<StoredSession>('set_app_pin', {
+      pin: null,
+      autoLockMins: 0,
+    });
     setPrefs(updated.prefs);
     onUpdateSession(updated);
     onToast('قفل رمز عبور غیرفعال شد');
@@ -157,11 +174,19 @@ export function SettingsModal({
     onToast('شناسه دستگاه تصادفی جدید ساخته شد');
   };
 
+  const handleClearCache = async () => {
+    const freed = await invoke<number>('clear_media_cache');
+    setCacheBytes(0);
+    onToast(`${(freed / 1024).toFixed(1)} KB حافظه رسانه پاک‌سازی شد`);
+  };
+
   const handleExportAudit = async () => {
     const report = await invoke<string>('export_privacy_report');
     await navigator.clipboard.writeText(report);
     onToast('گزارش امنیتی JSON در کلیپ‌بورد کپی شد');
   };
+
+  const activePattern = normalizePatternId(prefs.wallpaper);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -170,22 +195,22 @@ export function SettingsModal({
           <div style={{ fontWeight: 800, fontSize: '1.05rem', marginBottom: 14 }}>تنظیمات روبیکا</div>
           <button className={`settings-nav-btn ${tab === 'appearance' ? 'active' : ''}`} onClick={() => setTab('appearance')}>
             <Palette size={16} />
-            <span>ظاهر و شخصی‌سازی</span>
+            <span>ظاهر و پس‌زمینه زنده</span>
           </button>
           <button className={`settings-nav-btn ${tab === 'privacy' ? 'active' : ''}`} onClick={() => setTab('privacy')}>
             <ShieldCheck size={16} />
-            <span>حریم خصوصی و امنیت</span>
+            <span>حریم خصوصی پیشرفته</span>
           </button>
           <button className={`settings-nav-btn ${tab === 'behavior' ? 'active' : ''}`} onClick={() => setTab('behavior')}>
             <Bell size={16} />
-            <span>رفتار گفتگوها</span>
+            <span>رفتار و میانبرها</span>
           </button>
           <button className={`settings-nav-btn ${tab === 'account' ? 'active' : ''}`} onClick={() => setTab('account')}>
             <User size={16} />
             <span>حساب کاربری</span>
           </button>
           <div style={{ marginTop: 'auto', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-            نسخه ۰.۱.۰ • Cross-Platform
+            نسخه ۰.۲.۰ • Living UI
           </div>
         </div>
 
@@ -194,9 +219,9 @@ export function SettingsModal({
             <div style={{ fontWeight: 800, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
               <Sliders size={17} color="var(--tg-accent)" />
               <span>
-                {tab === 'appearance' && 'ظاهر و شخصی‌سازی پیشرفته'}
-                {tab === 'privacy' && 'امنیت، قفل برنامه و حریم خصوصی'}
-                {tab === 'behavior' && 'رفتار گفتگو و ارسال'}
+                {tab === 'appearance' && 'استودیو ظاهر و پس‌زمینه زنده'}
+                {tab === 'privacy' && 'سپر حریم خصوصی، EXIF و ضدحذف'}
+                {tab === 'behavior' && 'رفتار گفتگو و کلیدهای میانبر'}
                 {tab === 'account' && 'حساب کاربری و نشست'}
               </span>
             </div>
@@ -210,7 +235,7 @@ export function SettingsModal({
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پوسته تاریک (Dark Mode)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>محیط شب برای استفاده راحت‌تر</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>کاهش خستگی چشم در محیط کم‌نور</div>
                 </div>
                 <input type="checkbox" checked={theme === 'dark'} onChange={onToggleTheme} className="rubika-check" />
               </div>
@@ -231,6 +256,7 @@ export function SettingsModal({
                     type="color"
                     value={prefs.accent_color}
                     onChange={(e) => void commitPrefs({ ...prefs, accent_color: e.target.value })}
+                    title="انتخاب رنگ دلخواه"
                     style={{ width: 32, height: 32, border: 'none', background: 'transparent', cursor: 'pointer' }}
                   />
                 </div>
@@ -239,18 +265,22 @@ export function SettingsModal({
               <div className="setting-block">
                 <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Sparkles size={15} color="var(--tg-accent)" />
-                  <span>پالت‌ها و صحنه‌های کیهانی آماده</span>
+                  <span>صحنه‌های زنده و دست‌چین‌شده</span>
                 </div>
                 <div className="wp-curated-grid">
                   {CURATED_THEMES.map((preset: CuratedThemePreset) => {
                     const isMatch =
-                      prefs.wallpaper === preset.wallpaper &&
-                      prefs.accent_color.toLowerCase() === preset.accent_color.toLowerCase();
+                      activePattern === preset.wallpaper &&
+                      prefs.accent_color.toLowerCase() === preset.accent_color.toLowerCase() &&
+                      !power.customWallpaperUrl;
                     return (
                       <button
                         key={preset.id}
                         className={`wp-curated-card ${isMatch ? 'active' : ''}`}
-                        onClick={() =>
+                        onClick={() => {
+                          if (power.customWallpaperUrl) {
+                            onUpdatePower({ ...power, customWallpaperUrl: '' });
+                          }
                           void commitPrefs({
                             ...prefs,
                             accent_color: preset.accent_color,
@@ -261,8 +291,8 @@ export function SettingsModal({
                             wallpaper_seed: preset.wallpaper_seed,
                             wallpaper_scale: preset.wallpaper_scale,
                             bubble_theme: preset.bubble_theme,
-                          })
-                        }
+                          });
+                        }}
                       >
                         <div className="wp-curated-dots">
                           {preset.swatches.map((sw, idx) => (
@@ -278,30 +308,46 @@ export function SettingsModal({
               </div>
 
               <div className="setting-block">
-                <div className="setting-title">تم حباب‌های پیام</div>
-                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                  {BUBBLE_THEMES.map((b) => (
-                    <button
-                      key={b.id}
-                      className={`choice-chip ${prefs.bubble_theme === b.id ? 'active' : ''}`}
-                      onClick={() => void commitPrefs({ ...prefs, bubble_theme: b.id })}
-                    >
-                      {b.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+                <div className="setting-title">استودیو پس‌زمینه زنده (Living Mesh & Custom Photo)</div>
 
-              <div className="setting-block">
-                <div className="setting-title">استودیو پس‌زمینه رویه‌محور و کهکشانی</div>
-
-                <div className="wp-preview-box" style={computeWallpaperStyle(prefs, theme)}>
-                  <div className="wp-preview-date">امروز</div>
-                  <div className="wp-preview-bubble in">طرح کهکشانی و اشکال رنگی کاملاً محلی تولید شد</div>
-                  <div className="wp-preview-bubble out">زیبا و بدون نیاز به اینترنت ✨</div>
+                <div className="wp-preview-box wp-preview-living">
+                  <LivingWallpaper prefs={prefs} power={power} theme={theme} />
+                  <div className="wp-preview-content">
+                    <div className="wp-preview-date">امروز</div>
+                    <div className="wp-preview-bubble in">نور زنده، بافت مخملی و طرح‌های هنری روی بوم گفتگو</div>
+                    <div className="wp-preview-bubble out">کاملاً روان و اختصاصی بدون نیاز به اینترنت ✨</div>
+                  </div>
                 </div>
 
                 <div className="wp-toolbar-row">
+                  <input
+                    ref={wpFileRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => void handleUploadWallpaper(e)}
+                  />
+                  <button
+                    type="button"
+                    className="wp-seed-btn"
+                    onClick={() => wpFileRef.current?.click()}
+                  >
+                    <ImagePlus size={14} />
+                    <span>انتخاب تصویر دلخواه</span>
+                  </button>
+
+                  {power.customWallpaperUrl && (
+                    <button
+                      type="button"
+                      className="wp-seed-btn"
+                      style={{ color: '#ef4444' }}
+                      onClick={() => onUpdatePower({ ...power, customWallpaperUrl: '' })}
+                    >
+                      <Trash2 size={13} />
+                      <span>حذف تصویر</span>
+                    </button>
+                  )}
+
                   <button
                     className="wp-seed-btn"
                     onClick={() =>
@@ -313,7 +359,7 @@ export function SettingsModal({
                     title="تولید چیدمان جدید برای الگو"
                   >
                     <Dices size={15} />
-                    <span>بذر طرح جدید</span>
+                    <span>چیدمان جدید</span>
                     <span dir="ltr" style={{ opacity: 0.72 }}>#{prefs.wallpaper_seed || 42}</span>
                   </button>
 
@@ -326,38 +372,33 @@ export function SettingsModal({
                           wallpaper_color: 'auto',
                           wallpaper_bg: '',
                           wallpaper_scale: 100,
-                          wallpaper_opacity: 28,
+                          wallpaper_opacity: 26,
                         })
                       }
                     >
                       <RotateCcw size={13} />
-                      <span>بازنشانی رنگ‌ها</span>
+                      <span>بازنشانی</span>
                     </button>
                   )}
                 </div>
 
                 <div className="wp-art-grid">
                   {PROCEDURAL_WALLPAPERS.map((w) => {
-                    const normalized =
-                      prefs.wallpaper === w.id ||
-                      (prefs.wallpaper === 'lines' && w.id === 'doodles') ||
-                      (prefs.wallpaper === 'grid' && w.id === 'geo') ||
-                      (prefs.wallpaper === 'dots' && w.id === 'constellation') ||
-                      (prefs.wallpaper === 'topo' && w.id === 'aurora_waves');
-                    const thumbBg =
-                      w.cosmic ? '' : prefs.wallpaper_bg && !['#080a1a', '#071622', '#130f1e'].includes(prefs.wallpaper_bg) ? prefs.wallpaper_bg : '';
+                    const isSelected = activePattern === w.id && !power.customWallpaperUrl;
                     return (
                       <button
                         key={w.id}
-                        className={`wp-art-card ${normalized ? 'active' : ''}`}
-                        onClick={() =>
+                        className={`wp-art-card ${isSelected ? 'active' : ''}`}
+                        onClick={() => {
+                          if (power.customWallpaperUrl) {
+                            onUpdatePower({ ...power, customWallpaperUrl: '' });
+                          }
                           void commitPrefs({
                             ...prefs,
                             wallpaper: w.id,
                             wallpaper_bg: '',
-                            wallpaper_opacity: w.cosmic && prefs.wallpaper_opacity < 24 ? 36 : prefs.wallpaper_opacity,
-                          })
-                        }
+                          });
+                        }}
                         title={w.desc}
                       >
                         <div
@@ -366,8 +407,8 @@ export function SettingsModal({
                             {
                               ...prefs,
                               wallpaper: w.id,
-                              wallpaper_bg: thumbBg,
-                              wallpaper_opacity: Math.max(30, prefs.wallpaper_opacity),
+                              wallpaper_bg: '',
+                              wallpaper_opacity: Math.max(32, prefs.wallpaper_opacity),
                             },
                             theme,
                             { compact: true },
@@ -379,10 +420,10 @@ export function SettingsModal({
                   })}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 10 }}>
                   <div>
                     <div className="setting-sub" style={{ fontSize: '0.75rem', marginBottom: 4 }}>
-                      درخشش و شدت نقش ({prefs.wallpaper_opacity}%)
+                      وضوح نقش ({prefs.wallpaper_opacity}%)
                     </div>
                     <input
                       type="range"
@@ -407,6 +448,45 @@ export function SettingsModal({
                       style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
                     />
                   </div>
+                  <div>
+                    <div className="setting-sub" style={{ fontSize: '0.75rem', marginBottom: 4 }}>
+                      تار کردن پس‌زمینه ({power.wallpaperBlur}px)
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={14}
+                      value={power.wallpaperBlur}
+                      onChange={(e) => onUpdatePower({ ...power, wallpaperBlur: Number(e.target.value) })}
+                      style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
+                    />
+                  </div>
+                  <div>
+                    <div className="setting-sub" style={{ fontSize: '0.75rem', marginBottom: 4 }}>
+                      تیرگی محافظ چشم ({power.wallpaperDim}%)
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={55}
+                      value={power.wallpaperDim}
+                      onChange={(e) => onUpdatePower({ ...power, wallpaperDim: Number(e.target.value) })}
+                      style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="toggle-row" style={{ marginBottom: 10 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.82rem' }}>حرکت ملایم نور پس‌زمینه (Ambient Motion)</div>
+                    <div style={{ fontSize: '0.71rem', color: 'var(--text-secondary)' }}>تنفس آرام و کم‌مصرف طیف رنگی GPU</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={power.wallpaperMotion}
+                    onChange={() => onUpdatePower({ ...power, wallpaperMotion: !power.wallpaperMotion })}
+                    className="rubika-check"
+                  />
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -417,10 +497,7 @@ export function SettingsModal({
                         <button
                           key={ink}
                           className={`wp-mini-swatch ${(prefs.wallpaper_color || 'auto') === ink ? 'active' : ''}`}
-                          style={{
-                            background: ink === 'auto' ? 'var(--tg-accent)' : ink,
-                            color: '#fff',
-                          }}
+                          style={{ background: ink === 'auto' ? 'var(--tg-accent)' : ink, color: '#fff' }}
                           onClick={() => void commitPrefs({ ...prefs, wallpaper_color: ink })}
                           title={ink === 'auto' ? 'هماهنگ با رنگ اصلی' : ink}
                         >
@@ -444,10 +521,7 @@ export function SettingsModal({
                         <button
                           key={t.id || 'auto'}
                           className={`wp-mini-swatch ${(prefs.wallpaper_bg || '') === t.id ? 'active' : ''}`}
-                          style={{
-                            background: t.id || 'var(--bg-chat-canvas)',
-                            color: 'var(--text-primary)',
-                          }}
+                          style={{ background: t.id || 'var(--bg-chat-canvas)', color: 'var(--text-primary)' }}
                           onClick={() => void commitPrefs({ ...prefs, wallpaper_bg: t.id })}
                           title={t.label}
                         >
@@ -456,13 +530,28 @@ export function SettingsModal({
                       ))}
                       <input
                         type="color"
-                        value={prefs.wallpaper_bg || '#d9ebff'}
+                        value={prefs.wallpaper_bg || '#dce5f0'}
                         onChange={(e) => void commitPrefs({ ...prefs, wallpaper_bg: e.target.value })}
                         title="رنگ دلخواه بوم گفتگو"
                         style={{ width: 26, height: 26, border: 'none', background: 'transparent', cursor: 'pointer' }}
                       />
                     </div>
                   </div>
+                </div>
+              </div>
+
+              <div className="setting-block">
+                <div className="setting-title">تم حباب‌های پیام</div>
+                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                  {BUBBLE_THEMES.map((b) => (
+                    <button
+                      key={b.id}
+                      className={`choice-chip ${prefs.bubble_theme === b.id ? 'active' : ''}`}
+                      onClick={() => void commitPrefs({ ...prefs, bubble_theme: b.id })}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -508,7 +597,7 @@ export function SettingsModal({
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>نمای فشرده لیست گفتگوها</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>فاصله کمتر بین ردیف‌ها</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نمایش گفتگوهای بیشتر در ارتفاع صفحه</div>
                 </div>
                 <input
                   type="checkbox"
@@ -521,7 +610,7 @@ export function SettingsModal({
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>انیمیشن‌های اسپرینگ و حرکتی</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>حالت کاهش حرکت در صورت خاموش بودن</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>خاموش کردن برای کاهش حرکت و مصرف کمتر</div>
                 </div>
                 <input
                   type="checkbox"
@@ -530,37 +619,73 @@ export function SettingsModal({
                   className="rubika-check"
                 />
               </div>
-
-              <div className="toggle-row">
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ابزارک سریع روی حباب پیام‌ها</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نمایش پاسخ و هدایت هنگام حرکت ماوس</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.show_hover_tools}
-                  onChange={() => void commitPrefs({ ...prefs, show_hover_tools: !prefs.show_hover_tools })}
-                  className="rubika-check"
-                />
-              </div>
-
-              <div className="toggle-row">
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>نمایش شمارنده مسدودسازی در نوار عنوان</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نشانگر امنیتی بالای پنجره</div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.show_titlebar_status}
-                  onChange={() => void commitPrefs({ ...prefs, show_titlebar_status: !prefs.show_titlebar_status })}
-                  className="rubika-check"
-                />
-              </div>
             </div>
           )}
 
           {tab === 'privacy' && (
             <div className="settings-section">
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
+                    حذف خودکار EXIF و موقعیت GPS تصاویر ارسالی
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    بازکدگذاری امن تصاویر در کلاینت پیش از آپلود ({power.exifStrippedCount} تصویر پاک‌سازی شده)
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={power.stripExif}
+                  onChange={() => onUpdatePower({ ...power, stripExif: !power.stripExif })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>آرشیو محلی ضدحذف و تاریخچه ویرایش</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    نگهداری نسخه محلی پیام‌هایی که فرستنده پس از ارسال حذف یا ویرایش می‌کند
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={power.antiDeleteEnabled}
+                  onChange={() => onUpdatePower({ ...power, antiDeleteEnabled: !power.antiDeleteEnabled })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>محافظ اسپویلر رسانه‌ها (Spoiler Shield)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    تار کردن خودکار تصاویر و ویدیوها تا زمان رفتن ماوس روی آن‌ها
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={power.spoilerMedia}
+                  onChange={() => onUpdatePower({ ...power, spoilerMedia: !power.spoilerMedia })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت استریمر / اشتراک صفحه (Alt+S)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    محو کردن پیش‌نمایش پیام‌ها و شناسه‌ها هنگام اشتراک‌گذاری نمایشگر
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={power.streamerMode}
+                  onChange={() => onUpdatePower({ ...power, streamerMode: !power.streamerMode })}
+                  className="rubika-check"
+                />
+              </div>
+
               <div className="setting-block">
                 <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <KeyRound size={15} color="var(--tg-accent)" />
@@ -611,7 +736,7 @@ export function SettingsModal({
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پرده حریم خصوصی (تار کردن سایدبار)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>جلوگیری از خوانده شدن پیام‌ها توسط اطرافیان</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>محافظت در برابر دید زدن صفحه در محیط عمومی</div>
                 </div>
                 <input
                   type="checkbox"
@@ -623,8 +748,8 @@ export function SettingsModal({
 
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پاک‌سازی ردیاب لینک‌ها (UTM Guard)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>حذف پارامترهای ردیابی پیش از باز شدن لینک خارجی</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پاک‌سازی ردیاب لینک‌ها و ضد‌فیشینگ (Link Guard)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>حذف پارامترهای ردیابی و بررسی Punycode / IP پیش از باز شدن</div>
                 </div>
                 <input
                   type="checkbox"
@@ -637,14 +762,14 @@ export function SettingsModal({
               <div className="toggle-row">
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت روح (Ghost Mode)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>مسدودسازی متد seenChats و تیک خواندن</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>عدم ارسال تیک خواندن و وضعیت تایپ</div>
                 </div>
                 <input type="checkbox" checked={privacy.ghost_mode} onChange={toggleGhost} className="rubika-check" />
               </div>
 
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حذف مشخصات دستگاه</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ناشناس‌سازی شناسه دستگاه</div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
                     هش فعلی: <span dir="ltr">{session.device_hash_hex.slice(0, 12)}...</span>
                   </div>
@@ -664,8 +789,8 @@ export function SettingsModal({
                 </div>
                 <input
                   type="checkbox"
-                  checked={prefs.auto_load_media ?? true}
-                  onChange={() => void commitPrefs({ ...prefs, auto_load_media: !(prefs.auto_load_media ?? true) })}
+                  checked={prefs.auto_load_media}
+                  onChange={() => void commitPrefs({ ...prefs, auto_load_media: !prefs.auto_load_media })}
                   className="rubika-check"
                 />
               </div>
@@ -680,14 +805,8 @@ export function SettingsModal({
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  style={{ width: 'auto', marginTop: 0, padding: '6px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                  onClick={() => void handleClearCache()}
-                >
-                  <Trash2 size={14} />
-                  <span>پاک کردن کش</span>
+                <button type="button" className="choice-chip" onClick={() => void handleClearCache()}>
+                  پاک‌سازی کش
                 </button>
               </div>
 
@@ -718,8 +837,8 @@ export function SettingsModal({
             <div className="settings-section">
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ارسال پیام با کلید Enter</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>خط جدید با Shift + Enter</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ارسال با کلید Enter</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>برای خط جدید از Shift + Enter استفاده کنید</div>
                 </div>
                 <input
                   type="checkbox"
@@ -731,8 +850,8 @@ export function SettingsModal({
 
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>افکت صوتی پیام</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>پخش صدای ملایم هنگام ارسال</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>صدای نرم ارسال و دریافت پیام</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>پخش افکت صوتی ملایم هنگام ارسال پیام</div>
                 </div>
                 <input
                   type="checkbox"
@@ -740,6 +859,44 @@ export function SettingsModal({
                   onChange={() => void commitPrefs({ ...prefs, sound_enabled: !prefs.sound_enabled })}
                   className="rubika-check"
                 />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>ابزارک سریع روی حباب پیام‌ها</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نمایش دکمه‌های پاسخ/نشانک/هدایت هنگام حرکت ماوس</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.show_hover_tools}
+                  onChange={() => void commitPrefs({ ...prefs, show_hover_tools: !prefs.show_hover_tools })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>نمایش شمارنده مسدودسازی در نوار عنوان</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>نشان دادن وضعیت سپر در نوار بالای پنجره</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={prefs.show_titlebar_status}
+                  onChange={() => void commitPrefs({ ...prefs, show_titlebar_status: !prefs.show_titlebar_status })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="setting-block">
+                <div className="setting-title">کلیدهای میانبر حرفه‌ای</div>
+                <div className="shortcut-grid">
+                  <div><span>منوی دستورات سریع</span><kbd>Ctrl + K</kbd></div>
+                  <div><span>پرده اضطراری (Boss Key)</span><kbd>Alt + X</kbd></div>
+                  <div><span>حالت استریمر</span><kbd>Alt + S</kbd></div>
+                  <div><span>جستجو در گفتگو</span><kbd>Ctrl + F</kbd></div>
+                  <div><span>جابجایی بین گفتگوها</span><kbd>Alt + ↑ / ↓</kbd></div>
+                  <div><span>پاسخ‌های آماده در کادر پیام</span><kbd>/trigger</kbd></div>
+                </div>
               </div>
             </div>
           )}
@@ -749,16 +906,20 @@ export function SettingsModal({
               <div className="setting-block">
                 <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{session.display_name || 'کاربر روبیکا'}</div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                  شماره: {session.phone || 'ثبت‌نشده'} • حالت: {session.mode}
+                  شماره: <span className="streamer-redact">{session.phone || 'ثبت‌نشده'}</span> • حالت: {session.mode}
+                </div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 4, direction: 'ltr', textAlign: 'right' }}>
+                  User GUID: {session.user_guid ?? '—'}
                 </div>
               </div>
+
               <button
                 className="btn-ghost"
                 style={{ color: '#d63031', borderColor: 'rgba(214,48,49,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                 onClick={onLogout}
               >
                 <LogOut size={15} />
-                خروج از حساب و پاک‌سازی نشست محلی
+                خروج از حساب و پاک‌سازی کامل داده‌ها
               </button>
             </div>
           )}
