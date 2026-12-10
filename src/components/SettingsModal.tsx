@@ -12,11 +12,17 @@ import {
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
   User,
   X,
 } from 'lucide-react';
-import { computeWallpaperStyle, PROCEDURAL_WALLPAPERS } from '../utils/proceduralWallpaper';
+import {
+  computeWallpaperStyle,
+  CURATED_THEMES,
+  PROCEDURAL_WALLPAPERS,
+  type CuratedThemePreset,
+} from '../utils/proceduralWallpaper';
 import type { AppPreferences, PrivacySnapshot, StoredSession } from '../types';
 
 interface Props {
@@ -36,7 +42,8 @@ interface Props {
 const ACCENTS = [
   { name: 'آبی روبیکا', value: '#1e88e5' },
   { name: 'آبی تلگرامی', value: '#2aabee' },
-  { name: 'فیروزه‌ای', value: '#00a896' },
+  { name: 'فیروزه‌ای', value: '#06b6d4' },
+  { name: 'بنفش کیهانی', value: '#8b5cf6' },
   { name: 'نیلی', value: '#5e35b1' },
   { name: 'زرشکی', value: '#e11d48' },
   { name: 'کهربایی', value: '#f59e0b' },
@@ -45,18 +52,22 @@ const ACCENTS = [
 const BUBBLE_THEMES = [
   { id: 'brand', label: 'هماهنگ برند' },
   { id: 'classic', label: 'کلاسیک' },
+  { id: 'nebula', label: 'سحابی کیهانی' },
+  { id: 'glass', label: 'شیشه‌ای مات' },
   { id: 'slate', label: 'اسلیت سرد' },
   { id: 'sepia', label: 'سپیا گرم' },
   { id: 'forest', label: 'سبز جنگلی' },
 ];
 
-const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#1e88e5', '#00a896', '#f59e0b'];
+const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#1e88e5', '#8b5cf6', '#38bdf8', '#f59e0b'];
 const WALLPAPER_CANVAS_TINTS = [
   { id: '', label: 'خودکار' },
+  { id: '#080a1a', label: 'فضای کهکشانی' },
+  { id: '#071622', label: 'اقیانوس شب' },
+  { id: '#130f1e', label: 'سحابی بنفش' },
   { id: '#d9ebff', label: 'آبی روشن' },
   { id: '#e1f2ef', label: 'فیروزه‌ای' },
   { id: '#f5ebd8', label: 'کاغذی' },
-  { id: '#0f1a28', label: 'سرمه‌ای' },
 ];
 
 const FONTS = [
@@ -226,8 +237,49 @@ export function SettingsModal({
               </div>
 
               <div className="setting-block">
+                <div className="setting-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={15} color="var(--tg-accent)" />
+                  <span>پالت‌ها و صحنه‌های کیهانی آماده</span>
+                </div>
+                <div className="wp-curated-grid">
+                  {CURATED_THEMES.map((preset: CuratedThemePreset) => {
+                    const isMatch =
+                      prefs.wallpaper === preset.wallpaper &&
+                      prefs.accent_color.toLowerCase() === preset.accent_color.toLowerCase();
+                    return (
+                      <button
+                        key={preset.id}
+                        className={`wp-curated-card ${isMatch ? 'active' : ''}`}
+                        onClick={() =>
+                          void commitPrefs({
+                            ...prefs,
+                            accent_color: preset.accent_color,
+                            wallpaper: preset.wallpaper,
+                            wallpaper_bg: preset.wallpaper_bg,
+                            wallpaper_color: preset.wallpaper_color,
+                            wallpaper_opacity: preset.wallpaper_opacity,
+                            wallpaper_seed: preset.wallpaper_seed,
+                            wallpaper_scale: preset.wallpaper_scale,
+                            bubble_theme: preset.bubble_theme,
+                          })
+                        }
+                      >
+                        <div className="wp-curated-dots">
+                          {preset.swatches.map((sw, idx) => (
+                            <span key={idx} className="wp-curated-dot" style={{ background: sw }} />
+                          ))}
+                        </div>
+                        <div style={{ fontWeight: 800, fontSize: '0.78rem' }}>{preset.label}</div>
+                        <div style={{ fontSize: '0.67rem', color: 'var(--text-secondary)' }}>{preset.subtitle}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="setting-block">
                 <div className="setting-title">تم حباب‌های پیام</div>
-                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
                   {BUBBLE_THEMES.map((b) => (
                     <button
                       key={b.id}
@@ -241,10 +293,11 @@ export function SettingsModal({
               </div>
 
               <div className="setting-block">
-                <div className="setting-title">پس‌زمینه رویه‌محور و پیش‌نمایش زنده</div>
+                <div className="setting-title">استودیو پس‌زمینه رویه‌محور و کهکشانی</div>
 
                 <div className="wp-preview-box" style={computeWallpaperStyle(prefs, theme)}>
-                  <div className="wp-preview-bubble in">پس‌زمینه به‌صورت کاملاً محلی و برداری تولید شد</div>
+                  <div className="wp-preview-date">امروز</div>
+                  <div className="wp-preview-bubble in">طرح کهکشانی و اشکال رنگی کاملاً محلی تولید شد</div>
                   <div className="wp-preview-bubble out">زیبا و بدون نیاز به اینترنت ✨</div>
                 </div>
 
@@ -260,7 +313,7 @@ export function SettingsModal({
                     title="تولید چیدمان جدید برای الگو"
                   >
                     <Dices size={15} />
-                    <span>تولید طرح تصادفی</span>
+                    <span>بذر طرح جدید</span>
                     <span dir="ltr" style={{ opacity: 0.72 }}>#{prefs.wallpaper_seed || 42}</span>
                   </button>
 
@@ -273,39 +326,69 @@ export function SettingsModal({
                           wallpaper_color: 'auto',
                           wallpaper_bg: '',
                           wallpaper_scale: 100,
-                          wallpaper_opacity: 10,
+                          wallpaper_opacity: 28,
                         })
                       }
                     >
                       <RotateCcw size={13} />
-                      <span>بازنشانی</span>
+                      <span>بازنشانی رنگ‌ها</span>
                     </button>
                   )}
                 </div>
 
-                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginBottom: 12 }}>
-                  {PROCEDURAL_WALLPAPERS.map((w) => (
-                    <button
-                      key={w.id}
-                      className={`choice-chip ${prefs.wallpaper === w.id || (prefs.wallpaper === 'lines' && w.id === 'doodles') || (prefs.wallpaper === 'grid' && w.id === 'geo') || (prefs.wallpaper === 'dots' && w.id === 'constellation') ? 'active' : ''}`}
-                      onClick={() => void commitPrefs({ ...prefs, wallpaper: w.id })}
-                      title={w.desc}
-                    >
-                      {w.label}
-                    </button>
-                  ))}
+                <div className="wp-art-grid">
+                  {PROCEDURAL_WALLPAPERS.map((w) => {
+                    const normalized =
+                      prefs.wallpaper === w.id ||
+                      (prefs.wallpaper === 'lines' && w.id === 'doodles') ||
+                      (prefs.wallpaper === 'grid' && w.id === 'geo') ||
+                      (prefs.wallpaper === 'dots' && w.id === 'constellation') ||
+                      (prefs.wallpaper === 'topo' && w.id === 'aurora_waves');
+                    const thumbBg =
+                      w.cosmic ? '' : prefs.wallpaper_bg && !['#080a1a', '#071622', '#130f1e'].includes(prefs.wallpaper_bg) ? prefs.wallpaper_bg : '';
+                    return (
+                      <button
+                        key={w.id}
+                        className={`wp-art-card ${normalized ? 'active' : ''}`}
+                        onClick={() =>
+                          void commitPrefs({
+                            ...prefs,
+                            wallpaper: w.id,
+                            wallpaper_bg: '',
+                            wallpaper_opacity: w.cosmic && prefs.wallpaper_opacity < 24 ? 36 : prefs.wallpaper_opacity,
+                          })
+                        }
+                        title={w.desc}
+                      >
+                        <div
+                          className="wp-art-thumb"
+                          style={computeWallpaperStyle(
+                            {
+                              ...prefs,
+                              wallpaper: w.id,
+                              wallpaper_bg: thumbBg,
+                              wallpaper_opacity: Math.max(30, prefs.wallpaper_opacity),
+                            },
+                            theme,
+                            { compact: true },
+                          )}
+                        />
+                        <div className="wp-art-label">{w.label}</div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
                   <div>
                     <div className="setting-sub" style={{ fontSize: '0.75rem', marginBottom: 4 }}>
-                      شدت نقش ({prefs.wallpaper_opacity}%)
+                      درخشش و شدت نقش ({prefs.wallpaper_opacity}%)
                     </div>
                     <input
                       type="range"
                       min={2}
-                      max={35}
-                      value={prefs.wallpaper_opacity}
+                      max={75}
+                      value={Math.min(75, prefs.wallpaper_opacity)}
                       onChange={(e) => void commitPrefs({ ...prefs, wallpaper_opacity: Number(e.target.value) })}
                       style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
                     />
