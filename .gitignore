@@ -24,3 +24,12 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# Zero-WebView Native Rewrite build artifacts
+native-core/target/
+desktop-native/target/
+android-native/.gradle/
+android-native/build/
+android-native/app/build/
+android-native/app/src/main/jniLibs/
+*-native-android.apk

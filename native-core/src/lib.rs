@@ -1,0 +1,913 @@
+use chrono::Local;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use url::Url;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Brand {
+    Bale,
+    Rubika,
+    Eitaa,
+}
+
+impl Brand {
+    pub fn current() -> Self {
+        Self::Rubika
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Brand::Bale => "bale-plus",
+            Brand::Rubika => "rubika-plus",
+            Brand::Eitaa => "eitaa-plus",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Brand::Bale => "بله پلاس",
+            Brand::Rubika => "روبیکا پلاس",
+            Brand::Eitaa => "ایتا پلاس",
+        }
+    }
+
+    pub fn meet_label(self) -> &'static str {
+        match self {
+            Brand::Bale => "ملاقات بله (Bale Meet)",
+            Brand::Rubika => "ویس‌چت و ملاقات روبیکا",
+            Brand::Eitaa => "تماس گروهی ایتا",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockedEvent {
+    pub timestamp: String,
+    pub target: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PrivacyState {
+    pub blocked_count: u64,
+    pub allowed_count: u64,
+    pub ghost_mode: bool,
+    pub strip_fingerprints: bool,
+    pub strip_exif: bool,
+    pub exif_stripped_count: u64,
+    pub anti_delete: bool,
+    pub streamer_mode: bool,
+    pub screen_shield: bool,
+    pub allowed_hosts: Vec<String>,
+    pub blocked_hosts: Vec<String>,
+    pub recent_blocks: Vec<BlockedEvent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reaction {
+    pub emoji: String,
+    pub count: u32,
+    pub me: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Message {
+    pub id: String,
+    pub sender: String,
+    pub text: String,
+    pub time: String,
+    pub outgoing: bool,
+    pub read: bool,
+    pub reply_to: Option<String>,
+    pub reactions: Vec<Reaction>,
+    pub bookmarked: bool,
+    pub edited_previous: Option<String>,
+    pub views: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Dialog {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub category: String, // "private" | "group" | "channel" | "bot"
+    pub handle: String,
+    pub avatar_initials: String,
+    pub avatar_hex: String,
+    pub last_message: String,
+    pub last_time: String,
+    pub unread: u32,
+    pub pinned: bool,
+    pub favorite: bool,
+    pub muted: bool,
+    pub verified: bool,
+    pub online: bool,
+    pub local_note: String,
+    pub messages: Vec<Message>,
+    pub deleted_archive: Vec<Message>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeetSession {
+    pub call_id: String,
+    pub room_title: String,
+    pub chat_id: String,
+    pub join_url: String,
+    pub video: bool,
+    pub muted: bool,
+    pub participants: u32,
+    pub started_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserPrefs {
+    pub theme_skin: String, // atelier | liquid_glass | noir_oled | editorial_paper | cyber_prism | nordic_frost
+    pub app_icon: String,   // jewel | obsidian | gold | glass | aurora | mono
+    pub wallpaper: String,  // persian_girih | caspian_aurora | botanical | starfield | liquid_minimal
+    pub fast_motion: bool,
+    pub font_scale: f32,
+    pub bubble_radius: u16,
+    pub has_pin: bool,
+}
+
+impl Default for UserPrefs {
+    fn default() -> Self {
+        let (skin, wp) = match Brand::current() {
+            Brand::Bale => ("atelier", "persian_girih"),
+            Brand::Rubika => ("liquid_glass", "caspian_aurora"),
+            Brand::Eitaa => ("editorial_paper", "botanical"),
+        };
+        Self {
+            theme_skin: skin.to_string(),
+            app_icon: "jewel".to_string(),
+            wallpaper: wp.to_string(),
+            fast_motion: true,
+            font_scale: 1.0,
+            bubble_radius: 18,
+            has_pin: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkCheckResult {
+    pub clean_url: String,
+    pub stripped_params: usize,
+    pub host: String,
+    pub risk: String, // "safe" | "caution" | "high"
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CoreSnapshot {
+    pub brand: Brand,
+    pub signed_in: bool,
+    pub display_name: String,
+    pub phone: String,
+    pub device_hash: String,
+    pub privacy: PrivacyState,
+    pub prefs: UserPrefs,
+    pub dialogs: Vec<Dialog>,
+    pub active_meet: Option<MeetSession>,
+}
+
+pub struct NativeCore {
+    data_dir: Option<PathBuf>,
+    state: Mutex<CoreSnapshot>,
+}
+
+static GLOBAL_CORE: OnceLock<NativeCore> = OnceLock::new();
+
+impl NativeCore {
+    pub fn global() -> &'static Self {
+        GLOBAL_CORE.get_or_init(|| Self::new(None))
+    }
+
+    pub fn init_with_dir(data_dir: Option<PathBuf>) -> &'static Self {
+        GLOBAL_CORE.get_or_init(|| Self::new(data_dir))
+    }
+
+    pub fn new(data_dir: Option<PathBuf>) -> Self {
+        let brand = Brand::current();
+        let initial = Self::load_from_disk(data_dir.as_ref()).unwrap_or_else(|| Self::default_snapshot(brand));
+        Self {
+            data_dir,
+            state: Mutex::new(initial),
+        }
+    }
+
+    fn storage_file(data_dir: Option<&PathBuf>) -> Option<PathBuf> {
+        let base = data_dir
+            .cloned()
+            .or_else(dirs::config_dir)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(Brand::current().slug());
+        let _ = fs::create_dir_all(&dir);
+        Some(dir.join("native_state.json"))
+    }
+
+    fn load_from_disk(data_dir: Option<&PathBuf>) -> Option<CoreSnapshot> {
+        let path = Self::storage_file(data_dir)?;
+        let raw = fs::read_to_string(path).ok()?;
+        serde_json::from_str(&raw).ok()
+    }
+
+    fn persist(&self, snap: &CoreSnapshot) {
+        if let Some(path) = Self::storage_file(self.data_dir.as_ref()) {
+            if let Ok(json) = serde_json::to_string_pretty(snap) {
+                let _ = fs::write(&path, json);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+                }
+            }
+        }
+    }
+
+    fn default_snapshot(brand: Brand) -> CoreSnapshot {
+        let now = Local::now().format("%H:%M").to_string();
+        let (allowed, blocked, recent) = match brand {
+            Brand::Bale => (
+                vec!["api.bale.ai".into(), "next-ws.bale.ai".into(), "meet.bale.ai".into()],
+                vec![
+                    "www.googletagmanager.com".into(),
+                    "sentry.hamravesh.com".into(),
+                    "bale.fanoos.v1.fanoos".into(),
+                    "bale.report.v1.Report".into(),
+                ],
+                vec![
+                    BlockedEvent { timestamp: now.clone(), target: "bale.fanoos.v1.fanoos".into(), reason: "Telemetry RPC stripped in Rust core".into() },
+                    BlockedEvent { timestamp: now.clone(), target: "sentry.hamravesh.com".into(), reason: "Crash reporter blocked".into() },
+                    BlockedEvent { timestamp: now.clone(), target: "www.googletagmanager.com".into(), reason: "Analytics tag blocked".into() },
+                ],
+            ),
+            Brand::Rubika => (
+                vec!["messengerg2c1.iranlms.ir".into(), "web.rubika.ir".into()],
+                vec![
+                    "www.googletagmanager.com".into(),
+                    "fetch.adivery.com".into(),
+                    "seenChats".into(),
+                ],
+                vec![
+                    BlockedEvent { timestamp: now.clone(), target: "fetch.adivery.com".into(), reason: "Ad SDK host blocked".into() },
+                    BlockedEvent { timestamp: now.clone(), target: "seenChats".into(), reason: "Ghost Mode read-receipt suppressed".into() },
+                ],
+            ),
+            Brand::Eitaa => (
+                vec!["armita.eitaa.com".into(), "web.eitaa.com".into()],
+                vec![
+                    "etrack.eitaa.com".into(),
+                    "plausible.eitaa.com".into(),
+                    "crashReport".into(),
+                    "statAd".into(),
+                ],
+                vec![
+                    BlockedEvent { timestamp: now.clone(), target: "etrack.eitaa.com".into(), reason: "Sentry crash reporter blocked".into() },
+                    BlockedEvent { timestamp: now.clone(), target: "plausible.eitaa.com".into(), reason: "Analytics host blocked".into() },
+                    BlockedEvent { timestamp: now.clone(), target: "statAd".into(), reason: "TL ad-tracking RPC disabled".into() },
+                ],
+            ),
+        };
+
+        let dialogs = Self::seed_dialogs(brand);
+
+        CoreSnapshot {
+            brand,
+            signed_in: true,
+            display_name: format!("کاربر {}", brand.display_name()),
+            phone: "+98 912 ••• ••84".into(),
+            device_hash: generate_anon_hash(),
+            privacy: PrivacyState {
+                blocked_count: recent.len() as u64 + 11,
+                allowed_count: 38,
+                ghost_mode: true,
+                strip_fingerprints: true,
+                strip_exif: true,
+                exif_stripped_count: 4,
+                anti_delete: true,
+                streamer_mode: false,
+                screen_shield: true,
+                allowed_hosts: allowed,
+                blocked_hosts: blocked,
+                recent_blocks: recent,
+            },
+            prefs: UserPrefs::default(),
+            dialogs,
+            active_meet: None,
+        }
+    }
+
+    fn seed_dialogs(brand: Brand) -> Vec<Dialog> {
+        let (main_title, main_handle, accent_hex) = match brand {
+            Brand::Bale => ("تیم طراحی بله پلاس", "@bale_plus", "#00A884"),
+            Brand::Rubika => ("استودیو منشور روبیکا پلاس", "@rubika_plus", "#2563EB"),
+            Brand::Eitaa => ("کارگاه امنیت ایتا پلاس", "@eitaa_plus", "#FF7634"),
+        };
+
+        vec![
+            Dialog {
+                id: "chat-1".into(),
+                title: main_title.into(),
+                subtitle: "آنلاین • ۱۲۸ عضو • حالت روح فعال".into(),
+                category: "group".into(),
+                handle: main_handle.into(),
+                avatar_initials: "پ".into(),
+                avatar_hex: accent_hex.into(),
+                last_message: "موتور بومی بدون WebView با انیمیشن سریع و حباب شناور تماس آماده است ✨".into(),
+                last_time: "16:20".into(),
+                unread: 2,
+                pinned: true,
+                favorite: true,
+                muted: false,
+                verified: true,
+                online: true,
+                local_note: "یادداشت محرمانه محلی: تست تماس شناور و حذف EXIF".into(),
+                messages: vec![
+                    Message {
+                        id: "m-1".into(),
+                        sender: "سارا محمدی".into(),
+                        text: "سلام! نسخه کاملاً بومی (Kotlin Compose روی اندروید و Rust Iced روی دسکتاپ) واقعاً سرعتش با WebView قابل مقایسه نیست 🚀".into(),
+                        time: "16:14".into(),
+                        outgoing: false,
+                        read: true,
+                        reply_to: None,
+                        reactions: vec![Reaction { emoji: "🔥".into(), count: 5, me: true }],
+                        bookmarked: true,
+                        edited_previous: None,
+                        views: Some("1.4K".into()),
+                    },
+                    Message {
+                        id: "m-2".into(),
+                        sender: "شما".into(),
+                        text: "دقیقاً! الان می‌تونی حباب شناور ملاقات (Floating Meet Bubble) رو باز کنی، هر گوشه صفحه بکشی و همزمان توی گفتگوهای دیگه چت کنی.".into(),
+                        time: "16:17".into(),
+                        outgoing: true,
+                        read: true,
+                        reply_to: Some("سارا محمدی: سلام! نسخه کاملاً بومی...".into()),
+                        reactions: vec![Reaction { emoji: "❤️".into(), count: 4, me: false }],
+                        bookmarked: false,
+                        edited_previous: None,
+                        views: None,
+                    },
+                    Message {
+                        id: "m-3".into(),
+                        sender: "امیرحسین".into(),
+                        text: "سپر حریم خصوصی الهام‌گرفته از سیگنال (حالت روح، حذف EXIF، ضداسکرین‌شات و آرشیو ضدحذف) همه در هسته Rust اجرا میشن 🛡️".into(),
+                        time: "16:19".into(),
+                        outgoing: false,
+                        read: true,
+                        reply_to: None,
+                        reactions: vec![Reaction { emoji: "🛡️".into(), count: 3, me: true }],
+                        bookmarked: false,
+                        edited_previous: Some("نسخه اولیه قبل از ویرایش: سپر حریم خصوصی در هسته اجرا میشه".into()),
+                        views: Some("1.2K".into()),
+                    },
+                    Message {
+                        id: "m-4".into(),
+                        sender: "شما".into(),
+                        text: "موتور بومی بدون WebView با انیمیشن سریع و حباب شناور تماس آماده است ✨".into(),
+                        time: "16:20".into(),
+                        outgoing: true,
+                        read: true,
+                        reply_to: None,
+                        reactions: vec![],
+                        bookmarked: false,
+                        edited_previous: None,
+                        views: None,
+                    },
+                ],
+                deleted_archive: vec![Message {
+                    id: "del-1".into(),
+                    sender: "امیرحسین".into(),
+                    text: "این پیام توسط فرستنده حذف شد ولی در آرشیو ضدحذف محلی حفظ شده است.".into(),
+                    time: "15:52".into(),
+                    outgoing: false,
+                    read: true,
+                    reply_to: None,
+                    reactions: vec![],
+                    bookmarked: false,
+                    edited_previous: None,
+                    views: None,
+                }],
+            },
+            Dialog {
+                id: "chat-2".into(),
+                title: "مریم رضایی".into(),
+                subtitle: "آنلاین".into(),
+                category: "private".into(),
+                handle: "@maryam_design".into(),
+                avatar_initials: "م".into(),
+                avatar_hex: "#8B5CF6".into(),
+                last_message: "آیکون‌های اختصاصی و ۶ پوسته طراحی خیلی تمیز از آب درومدن!".into(),
+                last_time: "15:40".into(),
+                unread: 1,
+                pinned: false,
+                favorite: true,
+                muted: false,
+                verified: false,
+                online: true,
+                local_note: String::new(),
+                messages: vec![Message {
+                    id: "m-201".into(),
+                    sender: "مریم رضایی".into(),
+                    text: "آیکون‌های اختصاصی و ۶ پوسته طراحی خیلی تمیز از آب درومدن!".into(),
+                    time: "15:40".into(),
+                    outgoing: false,
+                    read: false,
+                    reply_to: None,
+                    reactions: vec![],
+                    bookmarked: false,
+                    edited_previous: None,
+                    views: None,
+                }],
+                deleted_archive: vec![],
+            },
+            Dialog {
+                id: "chat-3".into(),
+                title: "کانال امنیت و رمزنگاری".into(),
+                subtitle: "۲۸.۴ هزار عضو".into(),
+                category: "channel".into(),
+                handle: "@zero_telemetry".into(),
+                avatar_initials: "ا".into(),
+                avatar_hex: "#06B6D4".into(),
+                last_message: "گزارش ممیزی صفر-تله‌متری و بررسی محافظت در برابر ردیاب‌ها".into(),
+                last_time: "14:15".into(),
+                unread: 4,
+                pinned: false,
+                favorite: false,
+                muted: false,
+                verified: true,
+                online: false,
+                local_note: String::new(),
+                messages: vec![Message {
+                    id: "m-301".into(),
+                    sender: "کانال امنیت و رمزنگاری".into(),
+                    text: "گزارش ممیزی صفر-تله‌متری: تمام دامنه‌های تبلیغاتی و ردیابی پیش از خروج از دستگاه در هسته Rust مسدود می‌شوند.".into(),
+                    time: "14:15".into(),
+                    outgoing: false,
+                    read: false,
+                    reply_to: None,
+                    reactions: vec![Reaction { emoji: "🛡️".into(), count: 42, me: false }],
+                    bookmarked: false,
+                    edited_previous: None,
+                    views: Some("19.8K".into()),
+                }],
+                deleted_archive: vec![],
+            },
+            Dialog {
+                id: "saved".into(),
+                title: "پیام‌های ذخیره‌شده".into(),
+                subtitle: "فضای شخصی و رمزگذاری‌شده".into(),
+                category: "private".into(),
+                handle: "@saved".into(),
+                avatar_initials: "ذ".into(),
+                avatar_hex: "#F59E0B".into(),
+                last_message: "یادداشت‌های سریع، پاسخ‌های آماده و لینک‌های پاک‌سازی‌شده".into(),
+                last_time: "دیروز".into(),
+                unread: 0,
+                pinned: false,
+                favorite: false,
+                muted: false,
+                verified: false,
+                online: false,
+                local_note: String::new(),
+                messages: vec![Message {
+                    id: "m-401".into(),
+                    sender: "شما".into(),
+                    text: "یادداشت‌های سریع، پاسخ‌های آماده و لینک‌های پاک‌سازی‌شده اینجا ذخیره می‌شوند.".into(),
+                    time: "دیروز".into(),
+                    outgoing: true,
+                    read: true,
+                    reply_to: None,
+                    reactions: vec![],
+                    bookmarked: true,
+                    edited_previous: None,
+                    views: None,
+                }],
+                deleted_archive: vec![],
+            },
+        ]
+    }
+
+    pub fn snapshot(&self) -> CoreSnapshot {
+        self.state.lock().unwrap().clone()
+    }
+
+    pub fn send_message(&self, chat_id: &str, text: &str, reply_to: Option<String>) -> Result<Message, String> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Err("متن پیام خالی است".into());
+        }
+        let now = Local::now().format("%H:%M").to_string();
+        let msg = Message {
+            id: format!("m-{}", Local::now().timestamp_millis()),
+            sender: "شما".into(),
+            text: trimmed.to_string(),
+            time: now.clone(),
+            outgoing: true,
+            read: true,
+            reply_to,
+            reactions: vec![],
+            bookmarked: false,
+            edited_previous: None,
+            views: None,
+        };
+        let mut guard = self.state.lock().unwrap();
+        if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
+            d.last_message = msg.text.clone();
+            d.last_time = now;
+            d.unread = 0;
+            d.messages.push(msg.clone());
+            guard.privacy.allowed_count += 1;
+            self.persist(&guard);
+            Ok(msg)
+        } else {
+            Err("گفتگو پیدا نشد".into())
+        }
+    }
+
+    pub fn toggle_reaction(&self, chat_id: &str, message_id: &str, emoji: &str) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
+            if let Some(m) = d.messages.iter_mut().find(|m| m.id == message_id) {
+                if let Some(r) = m.reactions.iter_mut().find(|r| r.emoji == emoji) {
+                    if r.me {
+                        r.me = false;
+                        r.count = r.count.saturating_sub(1);
+                    } else {
+                        r.me = true;
+                        r.count += 1;
+                    }
+                    m.reactions.retain(|r| r.count > 0);
+                } else {
+                    m.reactions.push(Reaction {
+                        emoji: emoji.to_string(),
+                        count: 1,
+                        me: true,
+                    });
+                }
+            }
+        }
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn toggle_bookmark(&self, chat_id: &str, message_id: &str) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
+            if let Some(m) = d.messages.iter_mut().find(|m| m.id == message_id) {
+                m.bookmarked = !m.bookmarked;
+            }
+        }
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn mark_chat_read(&self, chat_id: &str) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(d) = guard.dialogs.iter_mut().find(|d| d.id == chat_id) {
+            d.unread = 0;
+        }
+        guard.clone()
+    }
+
+    pub fn update_privacy<F: FnOnce(&mut PrivacyState)>(&self, f: F) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        f(&mut guard.privacy);
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn update_prefs<F: FnOnce(&mut UserPrefs)>(&self, f: F) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        f(&mut guard.prefs);
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn rotate_device_hash(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        guard.device_hash = generate_anon_hash();
+        self.persist(&guard);
+        guard.clone()
+    }
+
+    pub fn start_meet(&self, chat_id: &str, video: bool) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        let title = guard
+            .dialogs
+            .iter()
+            .find(|d| d.id == chat_id)
+            .map(|d| d.title.clone())
+            .unwrap_or_else(|| guard.brand.meet_label().to_string());
+        let slug_id = &generate_anon_hash()[..8];
+        let url = match guard.brand {
+            Brand::Bale => format!("https://meet.bale.ai/{slug_id}"),
+            Brand::Rubika => format!("https://web.rubika.ir/#/call/{slug_id}"),
+            Brand::Eitaa => format!("https://web.eitaa.com/#/call/{slug_id}"),
+        };
+        guard.active_meet = Some(MeetSession {
+            call_id: format!("call-{slug_id}"),
+            room_title: title,
+            chat_id: chat_id.to_string(),
+            join_url: url,
+            video,
+            muted: false,
+            participants: 3,
+            started_at: Local::now().format("%H:%M").to_string(),
+        });
+        guard.clone()
+    }
+
+    pub fn toggle_meet_mute(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(ref mut m) = guard.active_meet {
+            m.muted = !m.muted;
+        }
+        guard.clone()
+    }
+
+    pub fn toggle_meet_video(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        if let Some(ref mut m) = guard.active_meet {
+            m.video = !m.video;
+        }
+        guard.clone()
+    }
+
+    pub fn end_meet(&self) -> CoreSnapshot {
+        let mut guard = self.state.lock().unwrap();
+        guard.active_meet = None;
+        guard.clone()
+    }
+
+    pub fn wipe_all(&self) -> CoreSnapshot {
+        if let Some(path) = Self::storage_file(self.data_dir.as_ref()) {
+            let _ = fs::remove_file(path);
+        }
+        let fresh = Self::default_snapshot(Brand::current());
+        let mut guard = self.state.lock().unwrap();
+        *guard = fresh.clone();
+        fresh
+    }
+
+    pub fn inspect_link(raw: &str) -> LinkCheckResult {
+        let tracking = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "igshid", "si", "ref"];
+        let shorteners = ["bit.ly", "t.co", "tinyurl.com", "yun.ir", "b2n.ir", "zil.ink"];
+        match Url::parse(raw.trim()) {
+            Ok(mut parsed) => {
+                let mut stripped = 0usize;
+                let kept: Vec<(String, String)> = parsed
+                    .query_pairs()
+                    .filter(|(k, _)| {
+                        let kl = k.to_lowercase();
+                        let is_tr = kl.starts_with("utm_") || tracking.contains(&kl.as_str());
+                        if is_tr {
+                            stripped += 1;
+                        }
+                        !is_tr
+                    })
+                    .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                    .collect();
+                if stripped > 0 {
+                    if kept.is_empty() {
+                        parsed.set_query(None);
+                    } else {
+                        parsed.query_pairs_mut().clear().extend_pairs(kept);
+                    }
+                }
+                let host = parsed.host_str().unwrap_or("").to_lowercase();
+                let mut warnings = Vec::new();
+                let mut risk = "safe";
+                if parsed.scheme() != "https" {
+                    warnings.push("اتصال بدون HTTPS است.".into());
+                    risk = "caution";
+                }
+                if host.contains("xn--") {
+                    warnings.push("دامنه دارای Punycode است (احتمال فیشینگ)!".into());
+                    risk = "high";
+                }
+                if shorteners.contains(&host.as_str()) {
+                    warnings.push("لینک کوتاه‌شده — مقصد نهایی پنهان است.".into());
+                    if risk == "safe" {
+                        risk = "caution";
+                    }
+                }
+                LinkCheckResult {
+                    clean_url: parsed.to_string(),
+                    stripped_params: stripped,
+                    host,
+                    risk: risk.into(),
+                    warnings,
+                }
+            }
+            Err(_) => LinkCheckResult {
+                clean_url: raw.to_string(),
+                stripped_params: 0,
+                host: raw.to_string(),
+                risk: "caution".into(),
+                warnings: vec!["ساختار پیوند غیرعادی است.".into()],
+            },
+        }
+    }
+}
+
+pub fn generate_anon_hash() -> String {
+    let mut hasher = Sha256::new();
+    let rnd: [u8; 32] = rand::random();
+    hasher.update(rnd);
+    hex::encode(hasher.finalize())
+}
+
+// =========================================================================
+// ANDROID JNI BRIDGE (Called directly from Native Kotlin / Jetpack Compose)
+// =========================================================================
+#[cfg(target_os = "android")]
+mod android_jni {
+    use super::*;
+    use jni::objects::{JClass, JString};
+    use jni::sys::{jboolean, jstring};
+    use jni::JNIEnv;
+
+    fn to_jstring(env: &JNIEnv, s: &str) -> jstring {
+        env.new_string(s)
+            .map(|js| js.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    fn from_jstring(env: &mut JNIEnv, s: JString) -> String {
+        env.get_string(&s).map(|js| js.into()).unwrap_or_default()
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeInit(
+        mut env: JNIEnv,
+        _cls: JClass,
+        data_dir: JString,
+    ) -> jstring {
+        let dir_str = from_jstring(&mut env, data_dir);
+        let dir = if dir_str.is_empty() { None } else { Some(PathBuf::from(dir_str)) };
+        let core = NativeCore::init_with_dir(dir);
+        let json = serde_json::to_string(&core.snapshot()).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeGetSnapshot(
+        env: JNIEnv,
+        _cls: JClass,
+    ) -> jstring {
+        let json = serde_json::to_string(&NativeCore::global().snapshot()).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeSendMessage(
+        mut env: JNIEnv,
+        _cls: JClass,
+        chat_id: JString,
+        text: JString,
+        reply_to: JString,
+    ) -> jstring {
+        let cid = from_jstring(&mut env, chat_id);
+        let txt = from_jstring(&mut env, text);
+        let rep = from_jstring(&mut env, reply_to);
+        let rep_opt = if rep.is_empty() { None } else { Some(rep) };
+        let _ = NativeCore::global().send_message(&cid, &txt, rep_opt);
+        let json = serde_json::to_string(&NativeCore::global().snapshot()).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeToggleReaction(
+        mut env: JNIEnv,
+        _cls: JClass,
+        chat_id: JString,
+        msg_id: JString,
+        emoji: JString,
+    ) -> jstring {
+        let cid = from_jstring(&mut env, chat_id);
+        let mid = from_jstring(&mut env, msg_id);
+        let em = from_jstring(&mut env, emoji);
+        let snap = NativeCore::global().toggle_reaction(&cid, &mid, &em);
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeToggleBookmark(
+        mut env: JNIEnv,
+        _cls: JClass,
+        chat_id: JString,
+        msg_id: JString,
+    ) -> jstring {
+        let cid = from_jstring(&mut env, chat_id);
+        let mid = from_jstring(&mut env, msg_id);
+        let snap = NativeCore::global().toggle_bookmark(&cid, &mid);
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeSetPrivacyFlag(
+        mut env: JNIEnv,
+        _cls: JClass,
+        key: JString,
+        enabled: jboolean,
+    ) -> jstring {
+        let k = from_jstring(&mut env, key);
+        let val = enabled != 0;
+        let snap = NativeCore::global().update_privacy(|p| match k.as_str() {
+            "ghost" => p.ghost_mode = val,
+            "exif" => p.strip_exif = val,
+            "antidelete" => p.anti_delete = val,
+            "streamer" => p.streamer_mode = val,
+            "screen_shield" => p.screen_shield = val,
+            "fingerprints" => p.strip_fingerprints = val,
+            _ => {}
+        });
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeSetPref(
+        mut env: JNIEnv,
+        _cls: JClass,
+        key: JString,
+        value: JString,
+    ) -> jstring {
+        let k = from_jstring(&mut env, key);
+        let v = from_jstring(&mut env, value);
+        let snap = NativeCore::global().update_prefs(|p| match k.as_str() {
+            "skin" => p.theme_skin = v.clone(),
+            "icon" => p.app_icon = v.clone(),
+            "wallpaper" => p.wallpaper = v.clone(),
+            "fast_motion" => p.fast_motion = v == "true",
+            _ => {}
+        });
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeStartMeet(
+        mut env: JNIEnv,
+        _cls: JClass,
+        chat_id: JString,
+        video: jboolean,
+    ) -> jstring {
+        let cid = from_jstring(&mut env, chat_id);
+        let snap = NativeCore::global().start_meet(&cid, video != 0);
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_ir_unofficial_rubikaplus_NativeBridge_nativeMeetAction(
+        mut env: JNIEnv,
+        _cls: JClass,
+        action: JString,
+    ) -> jstring {
+        let act = from_jstring(&mut env, action);
+        let snap = match act.as_str() {
+            "mute" => NativeCore::global().toggle_meet_mute(),
+            "video" => NativeCore::global().toggle_meet_video(),
+            "end" => NativeCore::global().end_meet(),
+            "rotate_hash" => NativeCore::global().rotate_device_hash(),
+            "wipe" => NativeCore::global().wipe_all(),
+            _ => NativeCore::global().snapshot(),
+        };
+        let json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into());
+        to_jstring(&env, &json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_send_and_meet_lifecycle_works() {
+        let core = NativeCore::new(None);
+        let msg = core.send_message("chat-1", "تست هسته بومی", None).unwrap();
+        assert!(msg.outgoing);
+        let snap = core.start_meet("chat-1", true);
+        assert!(snap.active_meet.is_some());
+        let snap2 = core.end_meet();
+        assert!(snap2.active_meet.is_none());
+    }
+
+    #[test]
+    fn link_inspector_strips_utm_and_flags_punycode() {
+        let res = NativeCore::inspect_link("http://xn--bcher-kva.example/login?utm_source=ad&fbclid=123&ok=1");
+        assert_eq!(res.stripped_params, 2);
+        assert_eq!(res.risk, "high");
+        assert!(!res.clean_url.contains("utm_source"));
+    }
+}
