@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { invoke } from '@tauri-apps/api/core';
 import {
   ArrowDown,
+  ArrowRight,
   BadgeCheck,
   BellOff,
   Bookmark,
@@ -50,6 +51,8 @@ import { LivingWallpaper } from './components/LivingWallpaper';
 import { LockScreen } from './components/LockScreen';
 import { LoginView } from './components/LoginView';
 import { MediaBubble } from './components/MediaBubble';
+import { MobileBottomDock, type MobileTab } from './components/MobileBottomDock';
+import { MobileSecuritySheet } from './components/MobileSecuritySheet';
 import { NavDrawer } from './components/NavDrawer';
 import { PeerAvatar, PeerBadges } from './components/PeerAvatar';
 import { PrivacyDrawer } from './components/PrivacyDrawer';
@@ -232,6 +235,43 @@ export function App() {
   const [decoyOpen, setDecoyOpen] = useState(false);
   const [openEditHistoryId, setOpenEditHistoryId] = useState<string | null>(null);
   const [, setClockTick] = useState(0);
+
+  // Mobile App Mode, Master-Detail Slide, Gestures & Screen-Capture Protection
+  const [isNativeMobile, setIsNativeMobile] = useState(false);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 820,
+  );
+  const [mobilePreview, setMobilePreview] = useState(false);
+  const [mobileInChat, setMobileInChat] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('chats');
+  const [mobileSecOpen, setMobileSecOpen] = useState(false);
+  const [screenProtected, setScreenProtected] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const msgSwipeRef = useRef<{ x: number; y: number; msg: ChatMessage } | null>(null);
+
+  const isMobileLayout = isNativeMobile || isNarrowViewport || mobilePreview;
+
+  useEffect(() => {
+    void invoke<string>('get_platform_info')
+      .then((plat) => {
+        if (plat === 'android' || plat === 'ios') setIsNativeMobile(true);
+      })
+      .catch(() => {});
+    const onResize = () => setIsNarrowViewport(window.innerWidth <= 820);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const toggleScreenProtection = useCallback(async () => {
+    const next = !screenProtected;
+    try {
+      await invoke<boolean>('set_content_protection', { enabled: next });
+      setScreenProtected(next);
+      setToast(next ? 'محافظت ضد اسکرین‌شات فعال شد 🛡️' : 'محافظت ضد اسکرین‌شات خاموش شد');
+    } catch (err) {
+      setToast(String(err));
+    }
+  }, [screenProtected]);
 
   const updatePower = useCallback((next: ClientPowerSettings) => {
     setPower(next);
@@ -717,6 +757,8 @@ export function App() {
   const selectChat = async (id: string, modeOverride?: string) => {
     setSection('messenger');
     setActiveId(id);
+    setMobileInChat(true);
+    setMobileTab('chats');
     setChatSearchOpen(false);
     setChatSearchQuery('');
     setReplyToMsg(null);
@@ -1260,27 +1302,49 @@ export function App() {
   const wallpaperClass = `wallpaper-${session.prefs?.wallpaper || 'caspian_aurora'}`;
   const activeChatVault = activeChat ? vault[activeChat.id] : undefined;
   const activeScheduled = activeChat ? scheduledQueue.filter((s) => s.chatId === activeChat.id) : [];
+  const mobileClass = isMobileLayout ? 'mobile-mode' : '';
+  const mobilePreviewClass = mobilePreview && !isNativeMobile && !isNarrowViewport ? 'mobile-preview-desktop' : '';
+
+  const handleMobileTab = (tab: MobileTab) => {
+    setMobileTab(tab);
+    if (tab === 'chats') {
+      setMobileInChat(false);
+    } else if (tab === 'calls') {
+      setShowCallsModal(true);
+    } else if (tab === 'bookmarks') {
+      setBookmarksOpen(true);
+    } else if (tab === 'security') {
+      setMobileSecOpen(true);
+    } else if (tab === 'settings') {
+      setShowSettings(true);
+    }
+  };
 
   return (
-    <div className={`app-frame ${animClass} ${hoverClass} ${blurClass} ${streamerClass} ${spoilerClass}`}>
+    <div className={`app-frame ${animClass} ${hoverClass} ${blurClass} ${streamerClass} ${spoilerClass} ${mobileClass} ${mobilePreviewClass}`}>
       <TitleBar
         title="روبیکا دسکتاپ — Rubika Client"
         blockedCount={privacy?.blocked_count}
         showStatus={session.prefs?.show_titlebar_status ?? true}
         privacyBlur={Boolean(session.prefs?.privacy_blur)}
         streamerMode={power.streamerMode}
+        mobilePreview={mobilePreview}
         hasPin={Boolean(session.has_pin)}
         onTogglePrivacyBlur={() => void togglePrivacyBlur()}
         onToggleStreamerMode={() => {
           updatePower({ ...power, streamerMode: !power.streamerMode });
           showToast(!power.streamerMode ? 'حالت استریمر فعال شد 🎭' : 'حالت استریمر غیرفعال شد');
         }}
+        onToggleMobilePreview={() => {
+          setMobilePreview((v) => !v);
+          setMobileInChat(false);
+        }}
         onActivateDecoy={() => setDecoyOpen(true)}
         onOpenCommandPalette={() => setCmdOpen(true)}
         onQuickLock={handleQuickLock}
       />
       <div
-        className={`tg-shell app-viewport ${session.prefs?.compact_mode ? 'compact' : ''}`}
+        className={`tg-shell app-viewport ${session.prefs?.compact_mode ? 'compact' : ''} ${mobileInChat ? 'mobile-in-chat' : ''}`}
         onClick={() => {
           setContextMenu(null);
           setShowScheduleMenu(false);
@@ -1424,6 +1488,23 @@ export function App() {
 
       <main
         className={`tg-stage ${wallpaperClass}`}
+        onTouchStart={(e) => {
+          if (!isMobileLayout || !mobileInChat) return;
+          const t = e.touches[0];
+          if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const start = touchStartRef.current;
+          touchStartRef.current = null;
+          if (!start || !isMobileLayout || !mobileInChat) return;
+          const t = e.changedTouches[0];
+          if (!t) return;
+          const dx = t.clientX - start.x;
+          const dy = Math.abs(t.clientY - start.y);
+          if (dx < -76 && dy < 48 && start.x > window.innerWidth - 72) {
+            setMobileInChat(false);
+          }
+        }}
         onDragOver={(e) => {
           if (activeChat && section === 'messenger' && e.dataTransfer.types.includes('Files')) {
             e.preventDefault();
@@ -1469,6 +1550,15 @@ export function App() {
         ) : activeChat ? (
           <>
             <header className="tg-chat-header">
+              <button
+                type="button"
+                className="icon-btn mob-back-btn"
+                onClick={() => setMobileInChat(false)}
+                title="بازگشت به گفتگوها"
+                aria-label="بازگشت"
+              >
+                <ArrowRight size={20} />
+              </button>
               <div
                 className="tg-chat-header-peer"
                 onClick={() => setShowInfoPanel((v) => !v)}
@@ -1704,6 +1794,27 @@ export function App() {
                         setEditingMsg(null);
                         setReplyToMsg(m);
                         composerRef.current?.focus();
+                      }}
+                      onTouchStart={(e) => {
+                        const t = e.touches[0];
+                        if (t) msgSwipeRef.current = { x: t.clientX, y: t.clientY, msg: m };
+                      }}
+                      onTouchEnd={(e) => {
+                        const st = msgSwipeRef.current;
+                        msgSwipeRef.current = null;
+                        if (!st) return;
+                        const t = e.changedTouches[0];
+                        if (!t) return;
+                        const dx = t.clientX - st.x;
+                        const dy = Math.abs(t.clientY - st.y);
+                        if (dx > 58 && dy < 36) {
+                          try {
+                            navigator.vibrate?.(12);
+                          } catch {}
+                          setEditingMsg(null);
+                          setReplyToMsg(st.msg);
+                          composerRef.current?.focus();
+                        }
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
@@ -2294,6 +2405,33 @@ export function App() {
       />
 
       <DecoyScreen open={decoyOpen} onExit={() => setDecoyOpen(false)} />
+
+      <MobileBottomDock
+        activeTab={mobileTab}
+        unreadTotal={unreadByFolder.all}
+        bookmarksCount={bookmarks.length}
+        blockedCount={privacy?.blocked_count ?? 0}
+        hidden={!isMobileLayout || mobileInChat}
+        onSelect={handleMobileTab}
+      />
+
+      <MobileSecuritySheet
+        open={mobileSecOpen}
+        privacy={privacy}
+        power={power}
+        screenProtected={screenProtected}
+        hasPin={Boolean(session.has_pin)}
+        onClose={() => {
+          setMobileSecOpen(false);
+          setMobileTab('chats');
+        }}
+        onToggleGhost={() => void toggleGhostQuick()}
+        onUpdatePower={updatePower}
+        onToggleScreenProtection={() => void toggleScreenProtection()}
+        onActivateDecoy={() => setDecoyOpen(true)}
+        onQuickLock={handleQuickLock}
+        onOpenFirewallLog={() => setShowPrivacy(true)}
+      />
 
       {pendingUrl && (
         <LinkGuardModal rawUrl={pendingUrl} onClose={() => setPendingUrl(null)} onToast={showToast} />

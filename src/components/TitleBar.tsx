@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Command, Eye, EyeOff, Lock, MonitorOff, ShieldCheck, VenetianMask } from 'lucide-react';
+import { Command, Eye, EyeOff, Lock, MonitorOff, ShieldCheck, Smartphone, VenetianMask } from 'lucide-react';
 import appIcon from '../assets/app-icon.png';
 
 interface Props {
@@ -9,9 +9,11 @@ interface Props {
   showStatus?: boolean;
   privacyBlur: boolean;
   streamerMode: boolean;
+  mobilePreview?: boolean;
   hasPin: boolean;
   onTogglePrivacyBlur: () => void;
   onToggleStreamerMode: () => void;
+  onToggleMobilePreview?: () => void;
   onActivateDecoy: () => void;
   onOpenCommandPalette: () => void;
   onQuickLock: () => void;
@@ -23,9 +25,11 @@ export function TitleBar({
   showStatus = true,
   privacyBlur,
   streamerMode,
+  mobilePreview = false,
   hasPin,
   onTogglePrivacyBlur,
   onToggleStreamerMode,
+  onToggleMobilePreview,
   onActivateDecoy,
   onOpenCommandPalette,
   onQuickLock,
@@ -90,6 +94,16 @@ export function TitleBar({
           <Command size={11} />
           <span>Ctrl+K</span>
         </button>
+        {onToggleMobilePreview && (
+          <button
+            type="button"
+            className={`win-tool-btn ${mobilePreview ? 'active' : ''}`}
+            onClick={onToggleMobilePreview}
+            title={mobilePreview ? 'بازگشت به نمای دسکتاپ' : 'پیش‌نمایش حالت اپلیکیشن موبایل'}
+          >
+            <Smartphone size={14} />
+          </button>
+        )}
         <button
           type="button"
           className={`win-tool-btn ${streamerMode ? 'active' : ''}`}

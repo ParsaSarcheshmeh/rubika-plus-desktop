@@ -1,0 +1,12 @@
+{
+  "name": "Rubika Client — Privacy Messenger",
+  "short_name": "Rubika Privacy",
+  "description": "Zero-telemetry native desktop & mobile client for Rubika with Living UI, EXIF stripper, and Anti-Delete Vault.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#071729",
+  "theme_color": "#1e88e5",
+  "dir": "rtl",
+  "lang": "fa"
+}

@@ -2,6 +2,31 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+static APP_DATA_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+static APP_CACHE_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn init_mobile_dirs(data_dir: Option<PathBuf>, cache_dir: Option<PathBuf>) {
+    if let Some(d) = data_dir {
+        let _ = APP_DATA_OVERRIDE.set(d);
+    }
+    if let Some(c) = cache_dir {
+        let _ = APP_CACHE_OVERRIDE.set(c);
+    }
+}
+
+pub fn downloads_dir() -> PathBuf {
+    if let Some(dl) = dirs::download_dir() {
+        return dl;
+    }
+    if let Some(base) = APP_DATA_OVERRIDE.get() {
+        let dir = base.join("Downloads");
+        let _ = fs::create_dir_all(&dir);
+        return dir;
+    }
+    dirs::home_dir().unwrap_or_else(std::env::temp_dir).join("Downloads")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -100,12 +125,19 @@ impl Default for StoredSession {
 }
 
 fn config_dir() -> Result<PathBuf, String> {
+    if let Some(base) = APP_DATA_OVERRIDE.get() {
+        return Ok(base.join("rubika-client-privacy"));
+    }
     let base = dirs::config_dir().ok_or_else(|| "Cannot determine config directory".to_string())?;
     Ok(base.join("rubika-client-privacy"))
 }
 
 pub fn media_cache_dir() -> Result<PathBuf, String> {
-    let base = dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
+    let base = APP_CACHE_OVERRIDE
+        .get()
+        .cloned()
+        .or_else(dirs::cache_dir)
+        .unwrap_or_else(std::env::temp_dir);
     let dir = base.join("rubika-client-media");
     fs::create_dir_all(&dir).map_err(|e| format!("Failed creating cache dir: {e}"))?;
     Ok(dir)

@@ -494,6 +494,37 @@ pub fn configure_webview_webrtc(win: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+pub fn get_platform_info() -> String {
+    #[cfg(target_os = "android")]
+    { "android".to_string() }
+    #[cfg(target_os = "ios")]
+    { "ios".to_string() }
+    #[cfg(target_os = "linux")]
+    { "linux".to_string() }
+    #[cfg(target_os = "windows")]
+    { "windows".to_string() }
+    #[cfg(target_os = "macos")]
+    { "macos".to_string() }
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "linux", target_os = "windows", target_os = "macos")))]
+    { "unknown".to_string() }
+}
+
+#[tauri::command]
+pub fn set_content_protection(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.set_content_protected(enabled);
+        }
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+    }
+    Ok(enabled)
+}
+
+#[tauri::command]
 pub async fn open_rubika_web_window(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -505,25 +536,33 @@ pub async fn open_rubika_web_window(
         url.trim().to_string()
     };
     let checked = state.engine.firewall.check_url(&raw)?;
-    if let Some(existing) = app.get_webview_window("rubika-live") {
-        let _ = existing.destroy();
-    }
-    let blank: tauri::Url = "about:blank".parse().map_err(|e| format!("{e}"))?;
-    let mut builder = tauri::WebviewWindowBuilder::new(
-        &app,
-        "rubika-live",
-        tauri::WebviewUrl::External(blank),
-    )
-    .title("پخش زنده و تماس روبیکا — Rubika Live")
-    .inner_size(1040.0, 720.0)
-    .center();
-    #[cfg(target_os = "linux")]
+    #[cfg(desktop)]
     {
-        builder = builder.user_agent(WEBRTC_SAFARI_UA);
+        if let Some(existing) = app.get_webview_window("rubika-live") {
+            let _ = existing.destroy();
+        }
+        let blank: tauri::Url = "about:blank".parse().map_err(|e| format!("{e}"))?;
+        let mut builder = tauri::WebviewWindowBuilder::new(
+            &app,
+            "rubika-live",
+            tauri::WebviewUrl::External(blank),
+        )
+        .title("پخش زنده و تماس روبیکا — Rubika Live")
+        .inner_size(1040.0, 720.0)
+        .center();
+        #[cfg(target_os = "linux")]
+        {
+            builder = builder.user_agent(WEBRTC_SAFARI_UA);
+        }
+        let win = builder
+            .build()
+            .map_err(|e| format!("خطا در باز کردن پنجره روبیکا: {e}"))?;
+        configure_webview_webrtc_and_navigate(&win, Some(checked.to_string()));
+        Ok(())
     }
-    let win = builder
-        .build()
-        .map_err(|e| format!("خطا در باز کردن پنجره روبیکا: {e}"))?;
-    configure_webview_webrtc_and_navigate(&win, Some(checked.to_string()));
-    Ok(())
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err(format!("در نسخه موبایل از ویس‌چت داخلی یا لینک تاییدشده استفاده کنید: {}", checked))
+    }
 }
