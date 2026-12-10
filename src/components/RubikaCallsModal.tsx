@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
+  CheckCircle2,
   ExternalLink,
   Phone,
   PhoneCall,
   Radio,
   RefreshCw,
+  ShieldAlert,
   Users,
   X,
 } from 'lucide-react';
@@ -30,6 +32,8 @@ export function RubikaCallsModal({
 }: Props) {
   const [logs, setLogs] = useState<RubikaCallLogSummary[]>([]);
   const [loading, setLoading] = useState(false);
+  const [liveUrlInput, setLiveUrlInput] = useState('');
+  const webRtcReady = typeof RTCPeerConnection !== 'undefined';
 
   const loadLogs = async () => {
     setLoading(true);
@@ -75,7 +79,11 @@ export function RubikaCallsModal({
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className={`call-webrtc-badge ${webRtcReady ? 'ok' : 'warn'}`}>
+              {webRtcReady ? <CheckCircle2 size={13} /> : <ShieldAlert size={13} />}
+              {webRtcReady ? 'WebRTC آماده' : 'WebRTC محدود'}
+            </span>
             <button className="icon-btn" onClick={() => void loadLogs()} title="به‌روزرسانی">
               <RefreshCw size={16} className={loading ? 'spin' : ''} />
             </button>
@@ -91,7 +99,7 @@ export function RubikaCallsModal({
               <div>
                 <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>گفتگوی صوتی گروهی و پخش زنده</div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  ویس‌چت مستقیم با پروتکل WebRTC روبیکا (`createGroupVoiceChat` / `joinGroupVoiceChat`)
+                  ویس‌چت مستقیم بومی با موتور WebRTC روبیکا (`createGroupVoiceChat` / `joinGroupVoiceChat`)
                 </div>
               </div>
               <button className="wp-seed-btn" onClick={() => void handleOpenWebWindow()}>
@@ -99,6 +107,28 @@ export function RubikaCallsModal({
                 <span>باز کردن روبیکا وب</span>
               </button>
             </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const target = liveUrlInput.trim() || 'https://web.rubika.ir';
+                void invoke('open_rubika_web_window', { url: target })
+                  .then(() => onToast('پنجره پخش زنده روبیکا باز شد'))
+                  .catch((err) => onToast(String(err)));
+              }}
+              style={{ display: 'flex', gap: 8, marginTop: 4 }}
+            >
+              <input
+                className="modal-input"
+                dir="ltr"
+                value={liveUrlInput}
+                onChange={(e) => setLiveUrlInput(e.target.value)}
+                placeholder="https://web.rubika.ir/... (لینک تماس یا پخش زنده)"
+                style={{ flex: 1 }}
+              />
+              <button className="call-mini-btn primary" type="submit">
+                <ExternalLink size={14} /> باز کردن
+              </button>
+            </form>
           </div>
 
           {activeChat && (

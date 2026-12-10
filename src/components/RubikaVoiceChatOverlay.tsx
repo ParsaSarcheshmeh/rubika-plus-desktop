@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Hand, Mic, MicOff, PhoneOff, Radio, Users } from 'lucide-react';
+import {
+  Mic,
+  MicOff,
+  PhoneOff,
+  Radio,
+  SlidersHorizontal,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { RubikaVoiceChatJoinResult, RubikaVoiceChatSession } from '../types';
 
 interface Props {
@@ -10,43 +19,51 @@ interface Props {
 }
 
 export function RubikaVoiceChatOverlay({ vcSession, onEnded, onToast }: Props) {
-  const [statusText, setStatusText] = useState('در حال برقراری ارتباط WebRTC با روبیکا...');
-  const [micEnabled, setMicEnabled] = useState(false);
+  const [status, setStatus] = useState<'connecting' | 'connected' | 'error'>('connecting');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [micMuted, setMicMuted] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [listenOnly, setListenOnly] = useState(false);
   const [participantsCount, setParticipantsCount] = useState(vcSession.participants_count || 1);
   const [elapsed, setElapsed] = useState(0);
+  const [showDevices, setShowDevices] = useState(false);
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [selectedMic, setSelectedMic] = useState('');
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
-    const start = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [vcSession.voice_chat_id]);
+    const timer = window.setInterval(() => {
+      setElapsed((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    const pc = new RTCPeerConnection();
-    pcRef.current = pc;
 
-    pc.ontrack = (ev) => {
-      if (audioRef.current && ev.streams[0]) {
-        audioRef.current.srcObject = ev.streams[0];
-        void audioRef.current.play().catch(() => {});
+    async function connectVoiceChat() {
+      if (typeof RTCPeerConnection === 'undefined') {
+        setStatus('error');
+        setErrorMsg('پشتیبانی WebRTC / RTCPeerConnection در وب‌ویو فعال نیست.');
+        return;
       }
-    };
 
-    pc.oniceconnectionstatechange = () => {
-      if (cancelled) return;
-      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        setStatusText('متصل به ویس‌چت زنده روبیکا');
-      } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
-        setStatusText('ارتباط WebRTC قطع شد');
-      }
-    };
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      });
+      pcRef.current = pc;
 
-    (async () => {
+      pc.ontrack = (ev) => {
+        const audioEl = remoteAudioRef.current;
+        if (!audioEl) return;
+        const stream = ev.streams?.[0] ?? new MediaStream([ev.track]);
+        audioEl.srcObject = stream;
+        void audioEl.play().catch(() => {});
+      };
+
       try {
         try {
           const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -54,138 +71,233 @@ export function RubikaVoiceChatOverlay({ vcSession, onEnded, onToast }: Props) {
             stream.getTracks().forEach((t) => t.stop());
             return;
           }
-          streamRef.current = stream;
-          stream.getAudioTracks().forEach((track) => {
-            track.enabled = false;
+          localStreamRef.current = stream;
+          for (const track of stream.getAudioTracks()) {
             pc.addTrack(track, stream);
-          });
+          }
+          const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+          if (!cancelled) {
+            setAudioInputs(devices.filter((d) => d.kind === 'audioinput'));
+          }
         } catch {
+          // Graceful listen-only fallback when microphone hardware is missing or denied
+          if (!cancelled) {
+            setListenOnly(true);
+            setMicMuted(true);
+          }
           pc.addTransceiver('audio', { direction: 'recvonly' });
         }
 
-        const offer = await pc.createOffer({
-          offerToReceiveAudio: true,
-          offerToReceiveVideo: false,
-          iceRestart: true,
-        });
+        const offer = await pc.createOffer({ offerToReceiveAudio: true });
         await pc.setLocalDescription(offer);
 
+        await new Promise<void>((resolve) => {
+          if (pc.iceGatheringState === 'complete') {
+            resolve();
+            return;
+          }
+          const done = () => {
+            pc.removeEventListener('icegatheringstatechange', onState);
+            resolve();
+          };
+          const onState = () => {
+            if (pc.iceGatheringState === 'complete') done();
+          };
+          pc.addEventListener('icegatheringstatechange', onState);
+          window.setTimeout(done, 1500);
+        });
+
+        const sdpOffer = pc.localDescription?.sdp || offer.sdp || '';
         const res = await invoke<RubikaVoiceChatJoinResult>('join_rubika_voice_chat', {
           chatId: vcSession.chat_guid,
           voiceChatId: vcSession.voice_chat_id,
-          sdpOffer: offer.sdp || '',
+          sdpOffer,
         });
-        if (cancelled) return;
 
+        if (cancelled) return;
         setParticipantsCount(res.participants_count || 1);
-        await pc.setRemoteDescription({ type: 'answer', sdp: res.sdp_answer_data });
-        setStatusText('متصل به ویس‌چت زنده روبیکا');
+
+        if (res.sdp_answer_data && res.sdp_answer_data.trim().startsWith('v=')) {
+          await pc.setRemoteDescription({
+            type: 'answer',
+            sdp: res.sdp_answer_data,
+          });
+        }
+        setStatus('connected');
       } catch (err) {
         if (!cancelled) {
-          setStatusText(`خطای اتصال صوتی: ${String(err).slice(0, 72)}`);
+          setStatus('error');
+          setErrorMsg(String(err));
         }
       }
-    })();
+    }
+
+    void connectVoiceChat();
 
     return () => {
       cancelled = true;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      pc.close();
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+      pcRef.current?.close();
       pcRef.current = null;
     };
   }, [vcSession.chat_guid, vcSession.voice_chat_id]);
 
   const toggleMic = async () => {
-    const next = !micEnabled;
-    if (!streamRef.current) {
-      onToast('میکروفون فعال در دسترس نیست (حالت شنود)');
+    if (listenOnly) {
+      onToast('اتصال در حالت شنونده است؛ میکروفون متصل نیست');
       return;
     }
+    const nextMuted = !micMuted;
+    setMicMuted(nextMuted);
+    localStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !nextMuted;
+    });
     try {
       await invoke('set_rubika_voice_chat_state', {
         chatId: vcSession.chat_guid,
         voiceChatId: vcSession.voice_chat_id,
-        action: next ? 'Unmute' : 'Mute',
+        action: nextMuted ? 'MuteSelf' : 'UnmuteSelf',
       });
-      streamRef.current.getAudioTracks().forEach((t) => {
-        t.enabled = next;
-      });
-      setMicEnabled(next);
-    } catch (err) {
-      onToast(String(err));
+    } catch {
+      // keep local track mute even if server RPC fails
     }
   };
 
-  const requestSpeak = async () => {
+  const switchMicDevice = async (deviceId: string) => {
+    setSelectedMic(deviceId);
+    const pc = pcRef.current;
+    if (!pc || !deviceId) return;
     try {
-      await invoke('set_rubika_voice_chat_state', {
-        chatId: vcSession.chat_guid,
-        voiceChatId: vcSession.voice_chat_id,
-        action: 'RequestSpeak',
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId } },
+        video: false,
       });
-      onToast('درخواست صحبت ارسال شد');
-    } catch (err) {
-      onToast(String(err));
+      const nextTrack = nextStream.getAudioTracks()[0];
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+      if (sender && nextTrack) {
+        await sender.replaceTrack(nextTrack);
+        localStreamRef.current?.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = nextStream;
+        setListenOnly(false);
+        nextTrack.enabled = !micMuted;
+        onToast('میکروفون ویس‌چت تغییر یافت');
+      }
+    } catch (e) {
+      onToast(String(e));
     }
   };
 
-  const handleLeave = async () => {
+  const toggleSpeaker = () => {
+    const next = !speakerMuted;
+    setSpeakerMuted(next);
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.muted = next;
+    }
+  };
+
+  const handleLeave = async (discard = false) => {
     try {
       await invoke('leave_rubika_voice_chat', {
         chatId: vcSession.chat_guid,
         voiceChatId: vcSession.voice_chat_id,
-        discard: false,
+        discard,
       });
     } catch {
-      // ignore
+      // ignore leave error
     }
     onEnded();
   };
 
-  const clock = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
+  const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+  const secs = String(elapsed % 60).padStart(2, '0');
 
   return (
     <div className="call-overlay-dock">
       <div className="call-overlay-card">
+        <audio ref={remoteAudioRef} autoPlay style={{ display: 'none' }} />
+
         <div className="call-overlay-top">
-          <div>
-            <div style={{ fontWeight: 800, fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Radio size={15} color="#38bdf8" />
-              <span>{vcSession.title}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="call-vc-badge">
+              <Radio size={17} />
             </div>
-            <div style={{ fontSize: '0.74rem', color: 'rgba(255,255,255,0.75)', marginTop: 2 }}>
-              {statusText} • <span dir="ltr">{clock}</span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
+                {vcSession.title || 'ویس‌چت گروهی روبیکا'}
+              </div>
+              <div style={{ fontSize: '0.73rem', opacity: 0.78 }}>
+                {status === 'connecting' && 'در حال مذاکره WebRTC...'}
+                {status === 'connected' && `${mins}:${secs} • ${listenOnly ? 'شنونده' : 'متصل'}`}
+                {status === 'error' && 'خطا در اتصال ویس‌چت'}
+              </div>
             </div>
           </div>
-          <div className="call-participants-strip" style={{ padding: '4px 8px' }}>
-            <Users size={13} />
-            <span>{participantsCount}</span>
-          </div>
+
+          <button
+            className="call-top-btn"
+            onClick={() => void handleLeave(false)}
+            title="خروج"
+          >
+            <PhoneOff size={14} />
+          </button>
         </div>
 
-        <audio ref={audioRef} autoPlay playsInline style={{ display: 'none' }} />
+        {status === 'error' && (
+          <div style={{ fontSize: '0.75rem', color: '#fecaca', background: 'rgba(239,68,68,0.2)', padding: 8, borderRadius: 8 }}>
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="call-participants-strip">
+          <Users size={14} />
+          <span>{participantsCount} شرکت‌کننده در گفتگوی صوتی</span>
+        </div>
+
+        {showDevices && audioInputs.length > 0 && (
+          <div className="call-device-panel">
+            <label className="call-device-row">
+              <span>میکروفون:</span>
+              <select value={selectedMic} onChange={(e) => void switchMicDevice(e.target.value)}>
+                <option value="">پیش‌فرض سیستم</option>
+                {audioInputs.map((d) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label || `میکروفون ${d.deviceId.slice(0, 6)}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
 
         <div className="call-controls-bar">
           <button
-            className={`call-ctrl-btn ${!micEnabled ? 'muted' : ''}`}
+            className={`call-ctrl-btn ${micMuted ? 'muted' : ''}`}
             onClick={() => void toggleMic()}
-            title={micEnabled ? 'قطع میکروفون' : 'باز کردن میکروفون'}
+            title={micMuted ? 'وصل میکروفون' : 'قطع میکروفون'}
           >
-            {micEnabled ? <Mic size={19} /> : <MicOff size={19} />}
+            {micMuted ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+          <button
+            className={`call-ctrl-btn ${speakerMuted ? 'muted' : ''}`}
+            onClick={toggleSpeaker}
+            title={speakerMuted ? 'وصل صدا' : 'بی‌صدا کردن'}
+          >
+            {speakerMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
           <button
             className="call-ctrl-btn"
-            onClick={() => void requestSpeak()}
-            title="درخواست صحبت"
+            onClick={() => setShowDevices((v) => !v)}
+            title="انتخاب میکروفون"
           >
-            <Hand size={18} />
+            <SlidersHorizontal size={17} />
           </button>
           <button
             className="call-ctrl-btn hangup"
-            onClick={() => void handleLeave()}
+            onClick={() => void handleLeave(false)}
             title="خروج از ویس‌چت"
           >
-            <PhoneOff size={19} />
+            <PhoneOff size={18} />
           </button>
         </div>
       </div>

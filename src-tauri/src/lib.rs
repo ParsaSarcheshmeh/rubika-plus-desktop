@@ -27,6 +27,7 @@ pub fn run() {
                 if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png")) {
                     let _ = win.set_icon(icon);
                 }
+                commands::configure_webview_webrtc(&win);
             }
             Ok(())
         })
