@@ -24,6 +24,7 @@ export interface ChatDialog {
   last_message: string;
   last_time: string;
   unread: number;
+  pinned?: boolean;
   verified: boolean;
   online: boolean;
   subtitle: string;

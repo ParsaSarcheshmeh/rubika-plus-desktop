@@ -133,6 +133,78 @@ pub async fn toggle_reaction(
 }
 
 #[tauri::command]
+pub async fn edit_chat_message(
+    state: State<'_, AppState>,
+    chat_id: String,
+    message_id: String,
+    new_text: String,
+) -> Result<Vec<ChatDialog>, String> {
+    let trimmed = new_text.trim().to_string();
+    if trimmed.is_empty() {
+        return Err("متن پیام نمی‌تواند خالی باشد".into());
+    }
+    let mut dialogs = state.engine.dialogs.lock().await;
+    if let Some(chat) = dialogs.iter_mut().find(|d| d.id == chat_id) {
+        let was_last = chat.messages.last().map(|m| m.id == message_id).unwrap_or(false);
+        if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == message_id) {
+            msg.text = trimmed.clone();
+        }
+        if was_last {
+            chat.last_message = trimmed;
+        }
+    }
+    Ok(dialogs.clone())
+}
+
+#[tauri::command]
+pub async fn delete_chat_message(
+    state: State<'_, AppState>,
+    chat_id: String,
+    message_id: String,
+) -> Result<Vec<ChatDialog>, String> {
+    let mut dialogs = state.engine.dialogs.lock().await;
+    if let Some(chat) = dialogs.iter_mut().find(|d| d.id == chat_id) {
+        chat.messages.retain(|m| m.id != message_id);
+        chat.last_message = chat.messages.last().map(|m| m.text.clone()).unwrap_or_default();
+    }
+    Ok(dialogs.clone())
+}
+
+#[tauri::command]
+pub async fn toggle_chat_pin(
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> Result<Vec<ChatDialog>, String> {
+    let mut dialogs = state.engine.dialogs.lock().await;
+    if let Some(chat) = dialogs.iter_mut().find(|d| d.id == chat_id) {
+        chat.pinned = !chat.pinned;
+    }
+    Ok(dialogs.clone())
+}
+
+#[tauri::command]
+pub async fn forward_chat_message(
+    state: State<'_, AppState>,
+    source_chat_id: String,
+    target_chat_id: String,
+    message_id: String,
+) -> Result<Vec<ChatDialog>, String> {
+    let fwd_text = {
+        let dialogs = state.engine.dialogs.lock().await;
+        let src = dialogs
+            .iter()
+            .find(|d| d.id == source_chat_id)
+            .and_then(|c| c.messages.iter().find(|m| m.id == message_id));
+        match src {
+            Some(m) => format!("↪ هدایت‌شده از {}:\n{}", m.sender, m.text),
+            None => return Err("پیام مبدأ یافت نشد".into()),
+        }
+    };
+    let _ = state.engine.send_message(&target_chat_id, &fwd_text, None).await?;
+    Ok(state.engine.dialogs.lock().await.clone())
+}
+
+#[tauri::command]
 pub async fn save_preferences(
     state: State<'_, AppState>,
     prefs: AppPreferences,
