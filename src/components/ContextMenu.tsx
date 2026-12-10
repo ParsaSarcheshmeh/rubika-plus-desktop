@@ -66,7 +66,7 @@ export function ContextMenu({
   const menuW = 240;
   const menuH = menu.kind === 'message' ? 310 : 190;
   const left = Math.max(12, Math.min(menu.x, vw - menuW - 12));
-  const top = Math.max(12, Math.min(menu.y, vh - menuH - 12));
+  const top = Math.max(40, Math.min(menu.y, vh - menuH - 12));
 
   return (
     <div

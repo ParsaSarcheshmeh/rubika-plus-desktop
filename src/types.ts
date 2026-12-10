@@ -61,6 +61,10 @@ export interface AppPreferences {
   bubble_theme: 'brand' | 'classic' | 'slate' | 'sepia' | 'forest' | string;
   wallpaper: string;
   wallpaper_opacity: number;
+  wallpaper_seed: number;
+  wallpaper_scale: number;
+  wallpaper_color: string;
+  wallpaper_bg: string;
   font_family: 'vazirmatn' | 'system' | 'rounded' | 'mono' | string;
   font_size: number;
   bubble_radius: number;

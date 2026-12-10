@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Bell,
+  Dices,
   FileJson,
   KeyRound,
   LogOut,
   Palette,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sliders,
   User,
   X,
 } from 'lucide-react';
+import { computeWallpaperStyle, PROCEDURAL_WALLPAPERS } from '../utils/proceduralWallpaper';
 import type { AppPreferences, PrivacySnapshot, StoredSession } from '../types';
 
 interface Props {
@@ -45,13 +48,13 @@ const BUBBLE_THEMES = [
   { id: 'forest', label: 'سبز جنگلی' },
 ];
 
-const WALLPAPERS = [
-  { id: 'clean', label: 'ساده و خلوت' },
-  { id: 'lines', label: 'طرح تلگرامی' },
-  { id: 'grid', label: 'شبکه هندسی' },
-  { id: 'dots', label: 'نقطه‌چین' },
-  { id: 'azure', label: 'آبی روشن' },
-  { id: 'midnight', label: 'سرمه‌ای عمیق' },
+const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#1e88e5', '#00a896', '#f59e0b'];
+const WALLPAPER_CANVAS_TINTS = [
+  { id: '', label: 'خودکار' },
+  { id: '#d9ebff', label: 'آبی روشن' },
+  { id: '#e1f2ef', label: 'فیروزه‌ای' },
+  { id: '#f5ebd8', label: 'کاغذی' },
+  { id: '#0f1a28', label: 'سرمه‌ای' },
 ];
 
 const FONTS = [
@@ -223,26 +226,146 @@ export function SettingsModal({
               </div>
 
               <div className="setting-block">
-                <div className="setting-title">طرح پس‌زمینه و شدت نقش ({prefs.wallpaper_opacity}%)</div>
-                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: 10 }}>
-                  {WALLPAPERS.map((w) => (
+                <div className="setting-title">پس‌زمینه رویه‌محور و پیش‌نمایش زنده</div>
+
+                <div className="wp-preview-box" style={computeWallpaperStyle(prefs, theme)}>
+                  <div className="wp-preview-bubble in">پس‌زمینه به‌صورت کاملاً محلی و برداری تولید شد</div>
+                  <div className="wp-preview-bubble out">زیبا و بدون نیاز به اینترنت ✨</div>
+                </div>
+
+                <div className="wp-toolbar-row">
+                  <button
+                    className="wp-seed-btn"
+                    onClick={() =>
+                      void commitPrefs({
+                        ...prefs,
+                        wallpaper_seed: Math.floor(1 + Math.random() * 99999),
+                      })
+                    }
+                    title="تولید چیدمان جدید برای الگو"
+                  >
+                    <Dices size={15} />
+                    <span>تولید طرح تصادفی</span>
+                    <span dir="ltr" style={{ opacity: 0.72 }}>#{prefs.wallpaper_seed || 42}</span>
+                  </button>
+
+                  {(prefs.wallpaper_bg || (prefs.wallpaper_color && prefs.wallpaper_color !== 'auto')) && (
+                    <button
+                      className="wp-seed-btn"
+                      onClick={() =>
+                        void commitPrefs({
+                          ...prefs,
+                          wallpaper_color: 'auto',
+                          wallpaper_bg: '',
+                          wallpaper_scale: 100,
+                          wallpaper_opacity: 10,
+                        })
+                      }
+                    >
+                      <RotateCcw size={13} />
+                      <span>بازنشانی</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="chip-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginBottom: 12 }}>
+                  {PROCEDURAL_WALLPAPERS.map((w) => (
                     <button
                       key={w.id}
-                      className={`choice-chip ${prefs.wallpaper === w.id ? 'active' : ''}`}
+                      className={`choice-chip ${prefs.wallpaper === w.id || (prefs.wallpaper === 'lines' && w.id === 'doodles') || (prefs.wallpaper === 'grid' && w.id === 'geo') || (prefs.wallpaper === 'dots' && w.id === 'constellation') ? 'active' : ''}`}
                       onClick={() => void commitPrefs({ ...prefs, wallpaper: w.id })}
+                      title={w.desc}
                     >
                       {w.label}
                     </button>
                   ))}
                 </div>
-                <input
-                  type="range"
-                  min={2}
-                  max={16}
-                  value={prefs.wallpaper_opacity}
-                  onChange={(e) => void commitPrefs({ ...prefs, wallpaper_opacity: Number(e.target.value) })}
-                  style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
-                />
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
+                  <div>
+                    <div className="setting-sub" style={{ fontSize: '0.75rem', marginBottom: 4 }}>
+                      شدت نقش ({prefs.wallpaper_opacity}%)
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={35}
+                      value={prefs.wallpaper_opacity}
+                      onChange={(e) => void commitPrefs({ ...prefs, wallpaper_opacity: Number(e.target.value) })}
+                      style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
+                    />
+                  </div>
+                  <div>
+                    <div className="setting-sub" style={{ fontSize: '0.75rem', marginBottom: 4 }}>
+                      مقیاس الگو ({prefs.wallpaper_scale || 100}%)
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={180}
+                      step={5}
+                      value={prefs.wallpaper_scale || 100}
+                      onChange={(e) => void commitPrefs({ ...prefs, wallpaper_scale: Number(e.target.value) })}
+                      style={{ width: '100%', accentColor: 'var(--tg-accent)' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 700 }}>رنگ نقش:</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {WALLPAPER_INKS.map((ink) => (
+                        <button
+                          key={ink}
+                          className={`wp-mini-swatch ${(prefs.wallpaper_color || 'auto') === ink ? 'active' : ''}`}
+                          style={{
+                            background: ink === 'auto' ? 'var(--tg-accent)' : ink,
+                            color: '#fff',
+                          }}
+                          onClick={() => void commitPrefs({ ...prefs, wallpaper_color: ink })}
+                          title={ink === 'auto' ? 'هماهنگ با رنگ اصلی' : ink}
+                        >
+                          {ink === 'auto' ? 'ت' : ''}
+                        </button>
+                      ))}
+                      <input
+                        type="color"
+                        value={prefs.wallpaper_color && prefs.wallpaper_color !== 'auto' ? prefs.wallpaper_color : prefs.accent_color}
+                        onChange={(e) => void commitPrefs({ ...prefs, wallpaper_color: e.target.value })}
+                        title="رنگ دلخواه نقش"
+                        style={{ width: 26, height: 26, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 700 }}>رنگ بوم:</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {WALLPAPER_CANVAS_TINTS.map((t) => (
+                        <button
+                          key={t.id || 'auto'}
+                          className={`wp-mini-swatch ${(prefs.wallpaper_bg || '') === t.id ? 'active' : ''}`}
+                          style={{
+                            background: t.id || 'var(--bg-chat-canvas)',
+                            color: 'var(--text-primary)',
+                          }}
+                          onClick={() => void commitPrefs({ ...prefs, wallpaper_bg: t.id })}
+                          title={t.label}
+                        >
+                          {t.id === '' ? 'ت' : ''}
+                        </button>
+                      ))}
+                      <input
+                        type="color"
+                        value={prefs.wallpaper_bg || '#d9ebff'}
+                        onChange={(e) => void commitPrefs({ ...prefs, wallpaper_bg: e.target.value })}
+                        title="رنگ دلخواه بوم گفتگو"
+                        style={{ width: 26, height: 26, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div className="setting-block">

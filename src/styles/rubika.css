@@ -222,6 +222,7 @@ body,
   align-items: center;
   justify-content: center;
   padding: 24px;
+  overflow-y: auto;
   background: var(--bg-shell);
 }
 
@@ -1528,7 +1529,7 @@ body,
 /* Nav Drawer, Context Menu, Forward, Voice, Privacy, Settings */
 .tg-drawer-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 34px 0 0 0;
   background: rgba(8, 16, 28, 0.42);
   z-index: 40;
   display: flex;
@@ -1853,7 +1854,7 @@ body,
 
 .drawer-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 34px 0 0 0;
   background: rgba(10, 18, 28, 0.42);
   z-index: 42;
   display: flex;
@@ -1941,7 +1942,7 @@ body,
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 34px 0 0 0;
   background: rgba(10, 18, 28, 0.45);
   z-index: 45;
   display: flex;
@@ -2101,7 +2102,7 @@ body,
 .app-viewport {
   flex: 1;
   min-height: 0;
-  height: 100%;
+  width: 100%;
 }
 
 .app-frame.no-anim *,
@@ -2323,4 +2324,88 @@ body,
 
 .tg-stage.wallpaper-midnight {
   background-color: #101d2c;
+}
+
+.tg-msg-text {
+  overflow-wrap: anywhere;
+}
+
+.wp-preview-box {
+  height: 112px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-chat-canvas);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.wp-preview-bubble {
+  max-width: 72%;
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  box-shadow: var(--shadow-bubble);
+}
+
+.wp-preview-bubble.in {
+  align-self: flex-start;
+  background: var(--bg-bubble-in);
+  color: var(--text-primary);
+}
+
+.wp-preview-bubble.out {
+  align-self: flex-end;
+  background: var(--bg-bubble-out);
+  color: var(--text-primary);
+}
+
+.wp-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.wp-seed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--tg-accent);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wp-seed-btn:hover {
+  background: var(--bg-hover);
+}
+
+.wp-mini-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--border-subtle);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 0;
+}
+
+.wp-mini-swatch.active {
+  border-color: var(--text-primary);
+  transform: scale(1.1);
 }
