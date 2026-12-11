@@ -427,8 +427,10 @@ pub fn request_otp_live(
             w.write_int32(2, BALE_WEB_APP_ID);
             w.write_string(3, BALE_WEB_API_KEY);
             w.write_bytes(4, &device_hash);
-            w.write_string(5, "Chrome 135 (Web)");
+            w.write_string(5, "Chrome_135.0.0.0, Linux");
             w.write_string(7, "fa");
+            w.write_int32(9, 1); // AUTHSENDCODETYPE_DEFAULT
+            w.write_bytes(10, &[0x00, 0x01]); // packed options: [SUPPORT_TELEGRAM_GATEWAY(0), SIX_DIGIT_OTP(1)]
 
             let resp = bale_grpc_unary("bale.auth.v1.Auth", "StartPhoneAuth", w.into_bytes())?;
             let mut r = ProtoReader::new(&resp);
