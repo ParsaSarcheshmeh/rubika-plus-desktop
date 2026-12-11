@@ -499,6 +499,9 @@ impl App {
             }
             Msg::AuthCompleted(snap) => {
                 self.auth_loading = false;
+                if snap.auth.step == "otp" && snap.auth.status_message.contains("جدید") {
+                    self.auth_otp.clear();
+                }
                 self.snap = snap;
             }
             Msg::AuthReset => {
@@ -1489,6 +1492,11 @@ impl App {
                         button(text("ورود با گذرواژه").size(14).color(Color::WHITE))
                             .on_press(Msg::AuthSubmitPassword)
                             .padding([11, 28]),
+                    )
+                    .push(
+                        button(text("بازگشت به شماره موبایل").size(12).color(pal.text_sub))
+                            .on_press(Msg::AuthReset)
+                            .padding([6, 12]),
                     );
             }
             _ => {

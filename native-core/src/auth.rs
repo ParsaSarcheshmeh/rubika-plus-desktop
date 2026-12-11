@@ -246,14 +246,49 @@ fn unframe_grpc_web(body: &[u8]) -> Result<Vec<u8>, String> {
 
     if let Some(st) = grpc_status {
         if st != "0" {
-            return Err(format!(
-                "خطای سرور بله ({st}): {}",
-                grpc_message.unwrap_or_else(|| "درخواست رد شد".into())
-            ));
+            return Err(translate_bale_grpc_error(&st, grpc_message.as_deref()));
         }
     }
 
     Ok(data_payload)
+}
+
+pub fn translate_bale_grpc_error(code: &str, raw_msg: Option<&str>) -> String {
+    let msg = raw_msg.unwrap_or("").trim();
+    let lower = msg.to_ascii_lowercase();
+
+    if lower.contains("phone_code_expired") || lower.contains("expired") {
+        return format!("PHONE_CODE_EXPIRED ({code}): کد تایید منقضی شده است.");
+    }
+    if lower.contains("phone_code_invalid") || lower.contains("wrong_code") || lower.contains("invalid_code") {
+        return "کد تایید واردشده اشتباه است؛ لطفاً دوباره بررسی کنید.".to_string();
+    }
+    if lower.contains("phone_number_invalid") || lower.contains("invalid_phone") {
+        return "شماره موبایل واردشده توسط سرور معتبر شناخته نشد.".to_string();
+    }
+    if lower.contains("password_needed") {
+        return "PASSWORD_NEEDED".to_string();
+    }
+    if lower.contains("password_invalid") || lower.contains("wrong_password") {
+        return "گذرواژه تایید دو مرحله‌ای نادرست است.".to_string();
+    }
+    if lower.contains("flood") || lower.contains("too_many") || lower.contains("rate") || code == "8" {
+        return "تعداد درخواست‌ها زیاد است؛ لطفاً ۶۰ ثانیه صبر کرده و دوباره تلاش کنید.".to_string();
+    }
+    if lower.contains("banned") || lower.contains("blocked") {
+        return "این شماره موقتاً توسط سرور محدود شده است.".to_string();
+    }
+    if code == "4" || lower.contains("deadline") {
+        return "پاسخ سرور بله با تاخیر مواجه شد؛ دوباره تلاش کنید.".to_string();
+    }
+    if code == "14" || lower.contains("unavailable") {
+        return "سرور بله موقتاً در دسترس نیست؛ چند لحظه بعد دوباره تلاش کنید.".to_string();
+    }
+    if msg.is_empty() {
+        format!("خطای سرور بله (کد {code})")
+    } else {
+        format!("خطای بله ({code}): {msg}")
+    }
 }
 
 fn decode_string_value(bytes: &[u8]) -> String {
@@ -353,10 +388,7 @@ fn bale_grpc_unary_with_version(
     }
     if let Some(st) = grpc_status {
         if st != "0" {
-            return Err(format!(
-                "خطای بله ({st}): {}",
-                grpc_msg.unwrap_or_else(|| "درخواست رد شد".into())
-            ));
+            return Err(translate_bale_grpc_error(&st, grpc_msg.as_deref()));
         }
     }
 

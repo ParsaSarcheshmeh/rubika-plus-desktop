@@ -754,7 +754,14 @@ impl NativeCore {
                 guard.privacy.allowed_count += 1;
             }
             Err(err) => {
-                guard.auth.error_message = Some(err);
+                let lower = err.to_ascii_lowercase();
+                if lower.contains("expired") || lower.contains("transaction") {
+                    guard.auth.transaction_hash = None;
+                    guard.auth.step = "phone".to_string();
+                    guard.auth.error_message = Some("نشست تایید دو مرحله‌ای منقضی شد؛ لطفاً دوباره کد تایید بگیرید.".into());
+                } else {
+                    guard.auth.error_message = Some(err);
+                }
             }
         }
         self.persist(&guard);
@@ -886,7 +893,14 @@ impl NativeCore {
                 guard.auth.error_message = Some("گذرواژه نادرست است.".into());
             }
             Err(err) => {
-                guard.auth.error_message = Some(err);
+                let lower = err.to_ascii_lowercase();
+                if lower.contains("expired") || lower.contains("transaction") {
+                    guard.auth.transaction_hash = None;
+                    guard.auth.step = "phone".to_string();
+                    guard.auth.error_message = Some("نشست تایید دو مرحله‌ای منقضی شد؛ لطفاً دوباره کد تایید بگیرید.".into());
+                } else {
+                    guard.auth.error_message = Some(err);
+                }
             }
         }
         self.persist(&guard);
@@ -1278,5 +1292,13 @@ mod tests {
         assert!(!s2.signed_in);
         assert_eq!(s2.auth.step, "phone");
         let _ = fs::remove_dir_all(tmp);
+    }
+
+    #[test]
+    fn bale_grpc_error_translator_maps_common_errors() {
+        assert!(auth::translate_bale_grpc_error("3", Some("PHONE_CODE_EXPIRED")).contains("PHONE_CODE_EXPIRED"));
+        assert!(auth::translate_bale_grpc_error("3", Some("PHONE_CODE_INVALID")).contains("اشتباه"));
+        assert!(auth::translate_bale_grpc_error("8", Some("FLOOD_WAIT")).contains("۶۰ ثانیه"));
+        assert!(auth::translate_bale_grpc_error("14", None).contains("موقتاً در دسترس نیست"));
     }
 }
