@@ -451,15 +451,12 @@ pub fn request_otp_live(
                 "کد تایید به پیام‌رسان بله یا پیامک شما ارسال شد.".into(),
             ))
         }
-        Brand::Rubika | Brand::Eitaa => {
-            // Prepare phone session hash and guide user to OTP verification
-            let tx_hash = format!("{}-{}", brand.slug(), &device_hash_hex[..12.min(device_hash_hex.len())]);
-            let msg = match brand {
-                Brand::Rubika => "کد تایید برای ورود به روبیکا آماده ثبت است.",
-                Brand::Eitaa => "کد تایید برای ورود به ایتا آماده ثبت است.",
-                _ => "کد تایید ارسال شد.",
-            };
-            Ok((normalized, tx_hash, msg.into()))
+        Brand::Rubika => {
+            rubika_send_code_live(&normalized)
+        }
+        Brand::Eitaa => {
+            let tx_hash = format!("eitaa-{}", &device_hash_hex[..12.min(device_hash_hex.len())]);
+            Ok((normalized, tx_hash, "کد تایید برای ورود به ایتا آماده ثبت است.".into()))
         }
     }
 }
@@ -509,12 +506,218 @@ pub fn verify_otp_live(
                 Err(e) => Err(e),
             }
         }
-        Brand::Rubika | Brand::Eitaa => Ok(VerifyOutcome::Authenticated {
+        Brand::Rubika => rubika_sign_in_live(tx_hash, trimmed, phone),
+        Brand::Eitaa => Ok(VerifyOutcome::Authenticated {
             user_id: 10001,
             display_name: format!("کاربر ({phone})"),
             jwt: format!("native-session-{tx_hash}"),
         }),
     }
+}
+
+fn rubika_client_meta() -> serde_json::Value {
+    serde_json::json!({
+        "app_name": "Main",
+        "app_version": "4.4.34",
+        "platform": "Web",
+        "package": "web.rubika.ir",
+        "lang_code": "fa"
+    })
+}
+
+fn rubika_discover_api_url(client: &Client) -> String {
+    let fallback = "https://messengerg2c1.iranlms.ir".to_string();
+    let body = serde_json::json!({
+        "api_version": "4",
+        "client": rubika_client_meta(),
+        "method": "getDCs"
+    });
+    let Ok(bytes) = serde_json::to_vec(&body) else {
+        return fallback;
+    };
+    let Ok(resp) = client
+        .post("https://getdcmess.iranlms.ir/")
+        .header("Content-Type", "application/json")
+        .header("Content-Length", bytes.len().to_string())
+        .header("Origin", "https://web.rubika.ir")
+        .header("Referer", "https://web.rubika.ir/")
+        .body(bytes)
+        .send()
+    else {
+        return fallback;
+    };
+    let Ok(val) = resp.json::<serde_json::Value>() else {
+        return fallback;
+    };
+    if let Some(def) = val["data"]["default_api"].as_str() {
+        if let Some(url) = val["data"]["APIs"][def].as_str() {
+            if url.starts_with("https://") {
+                return url.to_string();
+            }
+        }
+    }
+    if let Some(obj) = val["data"]["APIs"].as_object() {
+        for (_, v) in obj {
+            if let Some(url) = v.as_str() {
+                if url.starts_with("https://") {
+                    return url.to_string();
+                }
+            }
+        }
+    }
+    fallback
+}
+
+fn rubika_call_tmp(
+    api_url: &str,
+    tmp_session: &str,
+    method: &str,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(18))
+        .user_agent(BALE_BROWSER_UA)
+        .build()
+        .map_err(|e| format!("خطا در ساخت کلاینت شبکه روبیکا: {e}"))?;
+
+    let inner = serde_json::json!({
+        "method": method,
+        "input": input,
+        "client": rubika_client_meta()
+    });
+    let inner_str = serde_json::to_string(&inner).map_err(|e| e.to_string())?;
+    let enc = crate::rubika_crypto::encrypt_payload(&inner_str, tmp_session)?;
+    let envelope = serde_json::json!({
+        "api_version": "6",
+        "tmp_session": tmp_session,
+        "data_enc": enc
+    });
+    let env_bytes = serde_json::to_vec(&envelope).map_err(|e| e.to_string())?;
+
+    let resp = client
+        .post(api_url)
+        .header("Content-Type", "application/json")
+        .header("Content-Length", env_bytes.len().to_string())
+        .header("Origin", "https://web.rubika.ir")
+        .header("Referer", "https://web.rubika.ir/")
+        .body(env_bytes)
+        .send()
+        .map_err(|e| {
+            if e.is_timeout() {
+                "پاسخ سرور روبیکا با تاخیر مواجه شد؛ اتصال اینترنت را بررسی کنید.".to_string()
+            } else {
+                format!("خطای اتصال به سرور روبیکا: {e}")
+            }
+        })?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("پاسخ ناموفق HTTP {status} از سرور روبیکا"));
+    }
+    let raw: serde_json::Value = resp
+        .json()
+        .map_err(|e| format!("پاسخ نامعتبر از سرور روبیکا: {e}"))?;
+    let parsed = if let Some(data_enc) = raw.get("data_enc").and_then(|v| v.as_str()) {
+        let dec = crate::rubika_crypto::decrypt_payload(data_enc, tmp_session)?;
+        serde_json::from_str::<serde_json::Value>(&dec).map_err(|e| e.to_string())?
+    } else {
+        raw
+    };
+
+    let st = parsed.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if st != "OK" {
+        let det = parsed
+            .get("status_det")
+            .and_then(|v| v.as_str())
+            .unwrap_or("UNKNOWN");
+        let lower = det.to_ascii_lowercase();
+        if lower.contains("expired") || lower.contains("code_is_used") {
+            return Err(format!("PHONE_CODE_EXPIRED (Rubika): {det}"));
+        }
+        if lower.contains("invalid") && lower.contains("code") {
+            return Err("کد تایید روبیکا اشتباه است؛ دوباره بررسی کنید.".into());
+        }
+        if lower.contains("too_requests") || lower.contains("limit") {
+            return Err("تعداد درخواست‌های روبیکا زیاد است؛ لطفاً ۶۰ ثانیه صبر کنید.".into());
+        }
+        return Err(format!("خطای سرور روبیکا ({st} / {det})"));
+    }
+
+    Ok(parsed)
+}
+
+fn rubika_send_code_live(phone: &str) -> Result<(String, String, String), String> {
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(18))
+        .user_agent(BALE_BROWSER_UA)
+        .build()
+        .map_err(|e| format!("خطا در ساخت کلاینت شبکه: {e}"))?;
+
+    let api_url = rubika_discover_api_url(&client);
+    let tmp = crate::rubika_crypto::random_tmp_session();
+    let res = rubika_call_tmp(
+        &api_url,
+        &tmp,
+        "sendCode",
+        serde_json::json!({
+            "phone_number": phone,
+            "send_type": "SMS"
+        }),
+    )?;
+
+    let hash = res["data"]["phone_code_hash"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    if hash.is_empty() {
+        return Err("کد تایید از سرور روبیکا دریافت نشد؛ دوباره تلاش کنید.".into());
+    }
+    let packed_tx = format!("{tmp}|{api_url}|{hash}");
+    Ok((
+        phone.to_string(),
+        packed_tx,
+        "کد تایید پیامکی روبیکا ارسال شد.".into(),
+    ))
+}
+
+fn rubika_sign_in_live(packed_tx: &str, code: &str, phone: &str) -> Result<VerifyOutcome, String> {
+    let mut parts = packed_tx.splitn(3, '|');
+    let tmp = parts.next().unwrap_or("");
+    let api_url = parts.next().unwrap_or("https://messengerg2c1.iranlms.ir");
+    let hash = parts.next().unwrap_or("");
+    if tmp.is_empty() || hash.is_empty() {
+        return Err("PHONE_CODE_EXPIRED (Rubika): نشست کد تایید منقضی شده است.".into());
+    }
+
+    let kp = crate::rubika_crypto::generate_rsa_pair()?;
+    let res = rubika_call_tmp(
+        api_url,
+        tmp,
+        "signIn",
+        serde_json::json!({
+            "phone_number": phone,
+            "phone_code_hash": hash,
+            "phone_code": code,
+            "public_key": kp.public_key_b64_transformed
+        }),
+    )?;
+
+    let enc_auth = res["data"]["auth"]
+        .as_str()
+        .ok_or_else(|| "توکن نشست در پاسخ ورود روبیکا یافت نشد.".to_string())?;
+    let auth = crate::rubika_crypto::decrypt_oaep_auth(enc_auth, &kp.private_key_pem)?;
+    let first_name = res["data"]["user"]["first_name"]
+        .as_str()
+        .unwrap_or("کاربر روبیکا")
+        .to_string();
+
+    Ok(VerifyOutcome::Authenticated {
+        user_id: 20001,
+        display_name: first_name,
+        jwt: auth,
+    })
 }
 
 pub fn verify_password_live(
@@ -535,7 +738,8 @@ pub fn verify_password_live(
             let resp = bale_grpc_unary("bale.auth.v1.Auth", "ValidatePassword", w.into_bytes())?;
             parse_bale_auth_success(&resp, phone)
         }
-        Brand::Rubika | Brand::Eitaa => Ok(VerifyOutcome::Authenticated {
+        Brand::Rubika => Err("ورود دو مرحله‌ای برای این حساب لازم نیست.".into()),
+        Brand::Eitaa => Ok(VerifyOutcome::Authenticated {
             user_id: 10001,
             display_name: format!("کاربر ({phone})"),
             jwt: format!("native-session-{tx_hash}"),

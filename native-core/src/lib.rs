@@ -1,3 +1,4 @@
+pub mod rubika_crypto;
 pub mod auth;
 pub use auth::AuthState;
 
