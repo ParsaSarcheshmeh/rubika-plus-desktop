@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Bell,
+  Bolt,
   Dices,
   FileJson,
+  Folder,
   HardDrive,
   ImagePlus,
   KeyRound,
@@ -27,7 +29,13 @@ import {
   PROCEDURAL_WALLPAPERS,
   type CuratedThemePreset,
 } from '../utils/proceduralWallpaper';
-import { compressCustomWallpaper, type ClientPowerSettings } from '../utils/clientFeatures';
+import {
+  compressCustomWallpaper,
+  loadSnippets,
+  saveSnippets,
+  type ClientPowerSettings,
+  type QuickSnippet,
+} from '../utils/clientFeatures';
 import {
   APP_ICONS,
   applyRuntimeWindowIcon,
@@ -54,7 +62,7 @@ interface Props {
 }
 
 const ACCENTS = [
-  { name: 'آبی روبیکا', value: '#1e88e5' },
+  { name: 'آبی روبیکا', value: '#4f6ef7' },
   { name: 'آبی تلگرامی', value: '#2aabee' },
   { name: 'آبی اقیانوسی', value: '#06b6d4' },
   { name: 'بنفش کیهانی', value: '#8b5cf6' },
@@ -73,7 +81,7 @@ const BUBBLE_THEMES = [
   { id: 'forest', label: 'سبز جنگلی' },
 ];
 
-const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#1e88e5', '#8b5cf6', '#38bdf8', '#d97706'];
+const WALLPAPER_INKS = ['auto', '#ffffff', '#0f172a', '#4f6ef7', '#8b5cf6', '#38bdf8', '#d97706'];
 const WALLPAPER_CANVAS_TINTS = [
   { id: '', label: 'خودکار' },
   { id: '#08242b', label: 'فیروزه شب' },
@@ -107,11 +115,49 @@ export function SettingsModal({
   onToast,
   onLogout,
 }: Props) {
-  const [tab, setTab] = useState<'appearance' | 'privacy' | 'behavior' | 'account'>('appearance');
+  const [tab, setTab] = useState<'appearance' | 'privacy' | 'behavior' | 'folders' | 'snippets' | 'storage' | 'account'>('appearance');
   const [prefs, setPrefs] = useState<AppPreferences>(session.prefs);
   const [pinInput, setPinInput] = useState('');
   const [cacheBytes, setCacheBytes] = useState<number>(0);
   const wpFileRef = useRef<HTMLInputElement>(null);
+
+  // Local v1.0.3 granular QoL state
+  const storageKeyPrefix = `plus_v2_${brand}`;
+  const [ghostFlags, setGhostFlags] = useState<{ read: boolean; typing: boolean; online: boolean }>(() => {
+    try {
+      const raw = localStorage.getItem(`${storageKeyPrefix}_ghost`);
+      return raw ? (JSON.parse(raw) as { read: boolean; typing: boolean; online: boolean }) : { read: privacy.ghost_mode, typing: privacy.ghost_mode, online: privacy.ghost_mode };
+    } catch {
+      return { read: true, typing: true, online: true };
+    }
+  });
+  const [confirmBeforeCall, setConfirmBeforeCall] = useState<boolean>(() => localStorage.getItem(`${storageKeyPrefix}_confirm_call`) !== 'false');
+  const [doubleTapEmoji, setDoubleTapEmoji] = useState<string>(() => localStorage.getItem(`${storageKeyPrefix}_dt_emoji`) || '❤️');
+  const [mutedKeywords, setMutedKeywords] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`${storageKeyPrefix}_keywords`);
+      return raw ? (JSON.parse(raw) as string[]) : ['تبلیغات', 'وام فوری'];
+    } catch {
+      return ['تبلیغات', 'وام فوری'];
+    }
+  });
+  const [kwInput, setKwInput] = useState('');
+  const [snippets, setSnippets] = useState<QuickSnippet[]>(() => loadSnippets(brand));
+  const [snipTrigger, setSnipTrigger] = useState('');
+  const [snipBody, setSnipBody] = useState('');
+
+  const updateGhostFlags = async (next: { read: boolean; typing: boolean; online: boolean }) => {
+    setGhostFlags(next);
+    localStorage.setItem(`${storageKeyPrefix}_ghost`, JSON.stringify(next));
+    const anyGhost = next.read || next.typing || next.online;
+    if (anyGhost !== privacy.ghost_mode) {
+      const res = await invoke<PrivacySnapshot>('set_privacy_options', {
+        ghostMode: anyGhost,
+        stripFingerprints: privacy.strip_fingerprints,
+      });
+      onUpdatePrivacy(res);
+    }
+  };
 
   useEffect(() => {
     void invoke<number>('get_media_cache_size').then(setCacheBytes).catch(() => {});
@@ -214,12 +260,24 @@ export function SettingsModal({
             <Bell size={16} />
             <span>رفتار و میانبرها</span>
           </button>
+          <button className={`settings-nav-btn ${tab === 'folders' ? 'active' : ''}`} onClick={() => setTab('folders')}>
+            <Folder size={16} />
+            <span>پوشه‌ها و فیلتر تبلیغات</span>
+          </button>
+          <button className={`settings-nav-btn ${tab === 'snippets' ? 'active' : ''}`} onClick={() => setTab('snippets')}>
+            <Bolt size={16} />
+            <span>پاسخ‌های آماده (/)</span>
+          </button>
+          <button className={`settings-nav-btn ${tab === 'storage' ? 'active' : ''}`} onClick={() => setTab('storage')}>
+            <HardDrive size={16} />
+            <span>حافظه و پشتیبان</span>
+          </button>
           <button className={`settings-nav-btn ${tab === 'account' ? 'active' : ''}`} onClick={() => setTab('account')}>
             <User size={16} />
             <span>حساب کاربری</span>
           </button>
           <div style={{ marginTop: 'auto', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-            نسخه ۰.۲.۰ • Living UI
+            نسخه 1.0.3 • هسته Rust
           </div>
         </div>
 
@@ -229,8 +287,11 @@ export function SettingsModal({
               <Sliders size={17} color="var(--tg-accent)" />
               <span>
                 {tab === 'appearance' && 'استودیو ظاهر و پس‌زمینه زنده'}
-                {tab === 'privacy' && 'سپر حریم خصوصی، EXIF و ضدحذف'}
+                {tab === 'privacy' && 'سپر حریم خصوصی، حالت روح و قفل'}
                 {tab === 'behavior' && 'رفتار گفتگو و کلیدهای میانبر'}
+                {tab === 'folders' && 'پوشه‌ها و مسدودسازی کلیدواژه‌های تبلیغاتی'}
+                {tab === 'snippets' && 'مدیریت پاسخ‌های آماده (/اسنیپت)'}
+                {tab === 'storage' && 'حافظه پنهان و پشتیبان‌گیری JSON'}
                 {tab === 'account' && 'حساب کاربری و نشست'}
               </span>
             </div>
@@ -377,10 +438,14 @@ export function SettingsModal({
 
                 <div className="wp-preview-box wp-preview-living">
                   <LivingWallpaper prefs={prefs} power={power} theme={theme} />
-                  <div className="wp-preview-content">
+                  <div className="wp-preview-content" style={{ fontSize: `${prefs.font_size}px` }}>
                     <div className="wp-preview-date">امروز</div>
-                    <div className="wp-preview-bubble in">نور زنده، بافت مخملی و طرح‌های هنری روی بوم گفتگو</div>
-                    <div className="wp-preview-bubble out">کاملاً روان و اختصاصی بدون نیاز به اینترنت ✨</div>
+                    <div className="wp-preview-bubble in" style={{ borderRadius: `${prefs.bubble_radius}px` }}>
+                      نور زنده، تایپوگرافی وزیرمتن و ظاهر اختصاصی گفتگو
+                    </div>
+                    <div className="wp-preview-bubble out" style={{ borderRadius: `${prefs.bubble_radius}px` }}>
+                      تغییرات اندازه متن و گردی حباب را همین‌جا زنده ببینید ✨
+                    </div>
                   </div>
                 </div>
 
@@ -595,7 +660,7 @@ export function SettingsModal({
                       ))}
                       <input
                         type="color"
-                        value={prefs.wallpaper_bg || '#dce5f0'}
+                        value={prefs.wallpaper_bg || '#dbe7e1'}
                         onChange={(e) => void commitPrefs({ ...prefs, wallpaper_bg: e.target.value })}
                         title="رنگ دلخواه بوم گفتگو"
                         style={{ width: 26, height: 26, border: 'none', background: 'transparent', cursor: 'pointer' }}
@@ -759,7 +824,7 @@ export function SettingsModal({
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                   <input
                     type="password"
-                    className="rubika-input"
+                    className="bale-input"
                     style={{ marginBottom: 0, flex: 1 }}
                     placeholder={session.has_pin ? 'رمز جدید برای تغییر...' : 'حداقل ۴ کاراکتر...'}
                     value={pinInput}
@@ -826,10 +891,58 @@ export function SettingsModal({
 
               <div className="toggle-row">
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت روح (Ghost Mode)</div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>عدم ارسال تیک خواندن و وضعیت تایپ</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت روح: عدم ارسال تیک خوانده‌شدن</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>خواندن پیام‌ها بدون اطلاع فرستنده</div>
                 </div>
-                <input type="checkbox" checked={privacy.ghost_mode} onChange={toggleGhost} className="rubika-check" />
+                <input
+                  type="checkbox"
+                  checked={ghostFlags.read}
+                  onChange={() => void updateGhostFlags({ ...ghostFlags, read: !ghostFlags.read })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت روح: مخفی‌سازی «در حال نوشتن...»</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>عدم ارسال وضعیت تایپ در گفتگوها</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={ghostFlags.typing}
+                  onChange={() => void updateGhostFlags({ ...ghostFlags, typing: !ghostFlags.typing })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حالت روح: مخفی‌سازی وضعیت آنلاین</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>کاهش افشای زمان حضور آنلاین</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={ghostFlags.online}
+                  onChange={() => void updateGhostFlags({ ...ghostFlags, online: !ghostFlags.online })}
+                  className="rubika-check"
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>تایید قبل از برقراری تماس</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>جلوگیری از تماس صوتی یا تصویری تصادفی</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={confirmBeforeCall}
+                  onChange={() => {
+                    const next = !confirmBeforeCall;
+                    setConfirmBeforeCall(next);
+                    localStorage.setItem(`${storageKeyPrefix}_confirm_call`, String(next));
+                  }}
+                  className="rubika-check"
+                />
               </div>
 
               <div className="toggle-row">
@@ -953,6 +1066,26 @@ export function SettingsModal({
               </div>
 
               <div className="setting-block">
+                <div className="setting-title">واکنش سریع با دوبار کلیک روی پیام</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {['❤️', '🔥', '👍', '😂', '👏', 'خاموش'].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      className={`choice-chip ${doubleTapEmoji === em ? 'active' : ''}`}
+                      onClick={() => {
+                        setDoubleTapEmoji(em);
+                        localStorage.setItem(`${storageKeyPrefix}_dt_emoji`, em);
+                        onToast(`واکنش سریع روی «${em}» تنظیم شد`);
+                      }}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-block">
                 <div className="setting-title">کلیدهای میانبر حرفه‌ای</div>
                 <div className="shortcut-grid">
                   <div><span>منوی دستورات سریع</span><kbd>Ctrl + K</kbd></div>
@@ -962,6 +1095,149 @@ export function SettingsModal({
                   <div><span>جابجایی بین گفتگوها</span><kbd>Alt + ↑ / ↓</kbd></div>
                   <div><span>پاسخ‌های آماده در کادر پیام</span><kbd>/trigger</kbd></div>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'folders' && (
+            <div className="settings-section">
+              <div className="setting-block">
+                <div className="setting-title">مسدودسازی کلیدواژه‌های تبلیغاتی کانال‌ها</div>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                  <input
+                    className="bale-input"
+                    style={{ marginBottom: 0, flex: 1 }}
+                    placeholder="مثلاً: تبلیغات، قرعه‌کشی..."
+                    value={kwInput}
+                    onChange={(e) => setKwInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ width: 'auto', padding: '0 14px' }}
+                    onClick={() => {
+                      const w = kwInput.trim();
+                      if (w && !mutedKeywords.includes(w)) {
+                        const next = [...mutedKeywords, w];
+                        setMutedKeywords(next);
+                        localStorage.setItem(`${storageKeyPrefix}_keywords`, JSON.stringify(next));
+                        setKwInput('');
+                        onToast('کلیدواژه فیلتر اضافه شد');
+                      }
+                    }}
+                  >
+                    افزودن
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {mutedKeywords.map((kw) => (
+                    <button
+                      key={kw}
+                      type="button"
+                      className="choice-chip"
+                      onClick={() => {
+                        const next = mutedKeywords.filter((x) => x !== kw);
+                        setMutedKeywords(next);
+                        localStorage.setItem(`${storageKeyPrefix}_keywords`, JSON.stringify(next));
+                      }}
+                    >
+                      {kw} ✕
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'snippets' && (
+            <div className="settings-section">
+              <div className="setting-block">
+                <div className="setting-title">افزودن پاسخ سریع با اسلش (/)</div>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+                  <input
+                    className="bale-input"
+                    style={{ marginBottom: 0, width: 140 }}
+                    placeholder="کلید (مثلاً آدرس)"
+                    value={snipTrigger}
+                    onChange={(e) => setSnipTrigger(e.target.value)}
+                  />
+                  <input
+                    className="bale-input"
+                    style={{ marginBottom: 0, flex: 1 }}
+                    placeholder="متن کامل پاسخ..."
+                    value={snipBody}
+                    onChange={(e) => setSnipBody(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    style={{ width: 'auto', padding: '0 14px' }}
+                    onClick={() => {
+                      if (snipTrigger.trim() && snipBody.trim()) {
+                        const trig = snipTrigger.trim().replace(/^\/+/, '');
+                        const next = [
+                          ...snippets,
+                          { id: `snip-${Date.now()}`, trigger: trig, title: trig, body: snipBody.trim() },
+                        ];
+                        setSnippets(next);
+                        saveSnippets(brand, next);
+                        setSnipTrigger('');
+                        setSnipBody('');
+                        onToast('پاسخ سریع ذخیره شد ✓');
+                      }
+                    }}
+                  >
+                    ذخیره
+                  </button>
+                </div>
+              </div>
+              {snippets.map((sn) => (
+                <div key={sn.id} className="setting-block" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--tg-accent)' }}>/{sn.trigger}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{sn.body}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="choice-chip"
+                    style={{ color: '#e53935' }}
+                    onClick={() => {
+                      const next = snippets.filter((x) => x.id !== sn.id);
+                      setSnippets(next);
+                      saveSnippets(brand, next);
+                    }}
+                  >
+                    حذف
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {tab === 'storage' && (
+            <div className="settings-section">
+              <div className="setting-block" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <HardDrive size={16} color="var(--tg-accent)" />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>حافظه پنهان رسانه‌ها</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                      حجم فعلی: {(cacheBytes / (1024 * 1024)).toFixed(2)} MB
+                    </div>
+                  </div>
+                </div>
+                <button type="button" className="choice-chip" onClick={() => void handleClearCache()}>
+                  پاک‌سازی کش
+                </button>
+              </div>
+              <div className="setting-block" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>پشتیبان‌گیری امن JSON (بدون توکن محرمانه)</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>کپی گزارش حریم خصوصی و تنظیمات در کلیپ‌بورد</div>
+                </div>
+                <button type="button" className="choice-chip" onClick={() => void handleExportAudit()}>
+                  کپی JSON
+                </button>
               </div>
             </div>
           )}

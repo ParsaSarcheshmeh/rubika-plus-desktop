@@ -1,9 +1,10 @@
 [package]
 name = "rubika_plus_desktop"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
-description = "Pure Rust GPU-rendered native desktop app for Bale Plus (Zero WebView)"
+description = "Pure Rust GPU-rendered native desktop app for Rubika Plus v1.0.3 (Zero WebView)"
 
 [dependencies]
 rubika_plus_core = { path = "../native-core" }
 iced = { version = "0.13", features = ["canvas", "tokio", "image"] }
+serde_json = "1"

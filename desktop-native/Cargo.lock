@@ -3566,7 +3566,7 @@ dependencies = [
 
 [[package]]
 name = "rubika_plus_core"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -3588,10 +3588,11 @@ dependencies = [
 
 [[package]]
 name = "rubika_plus_desktop"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "iced",
  "rubika_plus_core",
+ "serde_json",
 ]
 
 [[package]]

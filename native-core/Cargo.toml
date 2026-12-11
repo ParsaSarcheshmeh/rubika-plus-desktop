@@ -1,8 +1,8 @@
 [package]
 name = "rubika_plus_core"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
-description = "Shared zero-telemetry Rust core for Rubika Plus (Pure Rust Desktop & Native Kotlin Android via JNI)."
+description = "Shared zero-telemetry Rust core for Rubika Plus v1.0.3 (Pure Rust Desktop & Native Kotlin Android via JNI)."
 
 [lib]
 name = "rubika_plus_core"

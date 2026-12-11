@@ -163,6 +163,7 @@ pub fn sync_dialogs(auth: &AuthState) -> Result<Vec<Dialog>, String> {
             local_note: String::new(),
             messages: Vec::new(),
             deleted_archive: Vec::new(),
+            ..Default::default()
         });
     }
     Ok(out)
@@ -211,6 +212,7 @@ pub fn load_history(auth: &AuthState, chat_id: &str) -> Result<Vec<Message>, Str
                     bookmarked: false,
                     edited_previous: None,
                     views: None,
+                    ..Default::default()
                 },
             )
         })
