@@ -24,6 +24,10 @@ pub struct AuthState {
     pub user_id: Option<i64>,
     pub transaction_hash: Option<String>,
     pub jwt_token: Option<String>,
+    #[serde(default)]
+    pub private_key_pem: Option<String>,
+    #[serde(default)]
+    pub api_url: Option<String>,
     pub status_message: String,
     pub error_message: Option<String>,
 }
@@ -39,6 +43,8 @@ impl Default for AuthState {
             user_id: None,
             transaction_hash: None,
             jwt_token: None,
+            private_key_pem: None,
+            api_url: None,
             status_message: "برای شروع، شماره موبایل خود را وارد کنید.".to_string(),
             error_message: None,
         }
@@ -415,6 +421,15 @@ pub fn request_otp_live(
     phone_raw: &str,
     device_hash_hex: &str,
 ) -> Result<(String, String, String), String> {
+    request_otp_live_mode(brand, phone_raw, device_hash_hex, false)
+}
+
+pub fn request_otp_live_mode(
+    brand: Brand,
+    phone_raw: &str,
+    device_hash_hex: &str,
+    _force_sms: bool,
+) -> Result<(String, String, String), String> {
     let normalized = normalize_ir_phone(phone_raw)?;
     match brand {
         Brand::Bale => {
@@ -466,6 +481,8 @@ pub enum VerifyOutcome {
         user_id: i64,
         display_name: String,
         jwt: String,
+        private_key_pem: Option<String>,
+        api_url: Option<String>,
     },
     NeedsPassword,
 }
@@ -511,6 +528,8 @@ pub fn verify_otp_live(
             user_id: 10001,
             display_name: format!("کاربر ({phone})"),
             jwt: format!("native-session-{tx_hash}"),
+            private_key_pem: None,
+            api_url: None,
         }),
     }
 }
@@ -744,6 +763,8 @@ fn rubika_sign_in_live(packed_tx: &str, code: &str, phone: &str) -> Result<Verif
         user_id: 20001,
         display_name: first_name,
         jwt: auth,
+        private_key_pem: Some(kp.private_key_pem),
+        api_url: Some(api_url.to_string()),
     })
 }
 
@@ -770,6 +791,8 @@ pub fn verify_password_live(
             user_id: 10001,
             display_name: format!("کاربر ({phone})"),
             jwt: format!("native-session-{tx_hash}"),
+            private_key_pem: None,
+            api_url: None,
         }),
     }
 }
@@ -806,5 +829,7 @@ fn parse_bale_auth_success(resp: &[u8], phone: &str) -> Result<VerifyOutcome, St
         user_id,
         display_name,
         jwt,
+        private_key_pem: None,
+        api_url: None,
     })
 }

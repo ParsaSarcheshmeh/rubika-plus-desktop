@@ -10,9 +10,9 @@ const APP_ICON_BYTES: &[u8] = include_bytes!("../../src-tauri/icons/128x128@2x.p
 
 pub fn main() -> iced::Result {
     let title = match Brand::current() {
-        Brand::Bale => "Bale Plus v1.0.1 — Native Rust Desktop",
-        Brand::Rubika => "Rubika Plus v1.0.1 — Native Rust Desktop",
-        Brand::Eitaa => "Eitaa Plus v1.0.1 — Native Rust Desktop",
+        Brand::Bale => "Bale Plus v1.0.2 — Native Rust Desktop",
+        Brand::Rubika => "Rubika Plus v1.0.2 — Native Rust Desktop",
+        Brand::Eitaa => "Eitaa Plus v1.0.2 — Native Rust Desktop",
     };
 
     let win_icon = iced::window::icon::from_file_data(APP_ICON_BYTES, None).ok();
@@ -88,6 +88,8 @@ enum Msg {
     AuthReset,
     AuthEnterDemo,
     AuthLogout,
+    SyncDialogs,
+    SyncCompleted(CoreSnapshot),
 }
 
 #[derive(Clone, Copy)]
@@ -333,14 +335,42 @@ impl App {
                 self.panel = PanelMode::Chats;
                 self.snap = core.mark_chat_read(&id);
                 self.reply_preview = None;
+                if self.snap.auth.mode == "user" && id != "saved" {
+                    let cid = id.clone();
+                    return iced::Task::perform(
+                        async move {
+                            let (tx, rx) = iced::futures::channel::oneshot::channel();
+                            std::thread::spawn(move || {
+                                let snap = NativeCore::global().load_chat_history(&cid);
+                                let _ = tx.send(snap);
+                            });
+                            rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                        },
+                        Msg::SyncCompleted,
+                    );
+                }
             }
             Msg::SearchChanged(q) => self.search = q,
             Msg::DraftChanged(d) => self.draft = d,
             Msg::SendMessage => {
                 let text = self.draft.trim().to_string();
                 if !text.is_empty() && !self.active_chat_id.is_empty() {
-                    if core.send_message(&self.active_chat_id, &text, self.reply_preview.take()).is_ok() {
-                        self.draft.clear();
+                    let cid = self.active_chat_id.clone();
+                    let rep = self.reply_preview.take();
+                    self.draft.clear();
+                    if self.snap.auth.mode == "user" && cid != "saved" {
+                        return iced::Task::perform(
+                            async move {
+                                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                                std::thread::spawn(move || {
+                                    let _ = NativeCore::global().send_message(&cid, &text, rep);
+                                    let _ = tx.send(NativeCore::global().snapshot());
+                                });
+                                rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                            },
+                            Msg::SyncCompleted,
+                        );
+                    } else if core.send_message(&cid, &text, rep).is_ok() {
                         self.snap = core.snapshot();
                     }
                 }
@@ -519,6 +549,31 @@ impl App {
                 self.auth_otp.clear();
                 self.auth_password.clear();
                 self.snap = core.auth_logout();
+            }
+            Msg::SyncDialogs => {
+                self.toast = "در حال همگام‌سازی گفتگوهای زنده...".into();
+                return iced::Task::perform(
+                    async move {
+                        let (tx, rx) = iced::futures::channel::oneshot::channel();
+                        std::thread::spawn(move || {
+                            let snap = NativeCore::global().sync_dialogs();
+                            let _ = tx.send(snap);
+                        });
+                        rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                    },
+                    Msg::SyncCompleted,
+                );
+            }
+            Msg::SyncCompleted(snap) => {
+                self.snap = snap;
+                if self.active_chat_id.is_empty() || !self.snap.dialogs.iter().any(|d| d.id == self.active_chat_id) {
+                    self.active_chat_id = self.snap.dialogs.first().map(|d| d.id.clone()).unwrap_or_default();
+                }
+                if let Some(ref err) = self.snap.auth.error_message {
+                    self.toast = err.clone();
+                } else {
+                    self.toast = "گفتگوها به‌روزرسانی شدند ✓".into();
+                }
             }
         }
         iced::Task::none()
@@ -760,6 +815,14 @@ impl App {
                 row![
                     text(self.snap.brand.display_name()).size(17).color(pal.text),
                     horizontal_space(),
+                    button(text("↻").size(13).color(pal.text))
+                        .on_press(Msg::SyncDialogs)
+                        .padding([5, 9])
+                        .style(move |_, _| button::Style {
+                            background: Some(Background::Color(pal.panel_alt)),
+                            border: Border { radius: 99.0.into(), ..Default::default() },
+                            ..Default::default()
+                        }),
                     button(text("Meet").size(12).color(Color::WHITE))
                         .on_press(Msg::StartMeet(true))
                         .padding([5, 11])
@@ -1421,7 +1484,7 @@ impl App {
             .push(icon_img)
             .push(text(title).size(24).color(pal.text))
             .push(
-                text("نسخه 1.0.1 • هسته بومی Rust • بدون ردیاب")
+                text("نسخه 1.0.2 • هسته بومی Rust • بدون ردیاب")
                     .size(12)
                     .color(pal.accent),
             )

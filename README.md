@@ -2,7 +2,7 @@
   <strong>🇬🇧 English</strong> • <a href="README.fa.md"><strong>🇮🇷 فارسی (Persian)</strong></a>
 </p>
 
-# Rubika Plus for Desktop (`v1.0.1`)
+# Rubika Plus for Desktop (`v1.0.2`)
 
 Privacy-first **Desktop** client (**Pure Rust `iced` GPU** + **Liquid Craft** desktop shell) powered by a zero-telemetry Rust core (`rubika_plus_core`).
 
@@ -30,7 +30,7 @@ Looking for the **100% Native Kotlin Android** version? See the separate **rubik
 
 ## What Makes Rubika Plus Different from Official Rubika?
 
-| Feature | Rubika Plus (`v1.0.1`) | Official Rubika |
+| Feature | Rubika Plus (`v1.0.2`) | Official Rubika |
 | :--- | :---: | :---: |
 | **Built-in Telemetry & Ad Firewall** (blocks `fetch.adivery.com`, `www.googletagmanager.com`, `seenChats` (in Ghost Mode)) | ✅ Local Rust allow-list firewall + live counter | ❌ Sends analytics, crash reports & ad telemetry |
 | **Ghost Mode** (read without sending read receipts or typing) | ✅ One-tap toggle | ❌ Not available |
