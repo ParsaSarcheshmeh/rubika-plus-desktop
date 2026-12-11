@@ -1,3 +1,7 @@
+<p align="center">
+  <strong>🇬🇧 English</strong> • <a href="README.fa.md"><strong>🇮🇷 فارسی (Persian)</strong></a>
+</p>
+
 # Rubika Plus for Desktop (`v1.0.1`)
 
 Privacy-first **Desktop** client (**Pure Rust `iced` GPU** + **Liquid Craft** desktop shell) powered by a zero-telemetry Rust core (`rubika_plus_core`).
