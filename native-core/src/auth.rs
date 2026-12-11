@@ -9,6 +9,10 @@ const BALE_GRPC_BASE: &str = "https://next-ws.bale.ai";
 const BALE_WEB_APP_ID: i32 = 4;
 const BALE_WEB_API_KEY: &str =
     "C28D46DC4C3A7A26564BFCC48B929086A95C93C98E789A19847BEE8627DE4E7D";
+const BALE_APP_VERSION: &str = "193962";
+const BALE_APP_VERSION_FALLBACK: &str = "99999999";
+const BALE_BROWSER_UA: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuthState {
@@ -264,15 +268,25 @@ fn decode_string_value(bytes: &[u8]) -> String {
     String::new()
 }
 
-fn bale_grpc_unary(service: &str, method: &str, payload: Vec<u8>) -> Result<Vec<u8>, String> {
+fn bale_grpc_unary_with_version(
+    service: &str,
+    method: &str,
+    payload: &[u8],
+    app_version: &str,
+) -> Result<Vec<u8>, String> {
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(18))
+        .user_agent(BALE_BROWSER_UA)
         .build()
         .map_err(|e| format!("خطا در ساخت کلاینت شبکه: {e}"))?;
 
     let url = format!("{BALE_GRPC_BASE}/{service}/{method}");
-    let framed = frame_grpc_web(&payload);
+    let framed = frame_grpc_web(payload);
+    let session_id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis().to_string())
+        .unwrap_or_else(|_| "1735000000000".to_string());
 
     let mut last_err = String::new();
     let mut resp_opt = None;
@@ -284,6 +298,16 @@ fn bale_grpc_unary(service: &str, method: &str, payload: Vec<u8>) -> Result<Vec<
             .header("X-Grpc-Web", "1")
             .header("Origin", "https://web.bale.ai")
             .header("Referer", "https://web.bale.ai/")
+            .header("app_version", app_version)
+            .header("browser_type", "1")
+            .header("browser_version", "135.0.0.0")
+            .header("os_type", "4")
+            .header("session_id", &session_id)
+            .header("mt_app_version", app_version)
+            .header("mt_browser_type", "1")
+            .header("mt_browser_version", "135.0.0.0")
+            .header("mt_os_type", "4")
+            .header("mt_session_id", &session_id)
             .body(framed.clone())
             .send()
         {
@@ -339,6 +363,21 @@ fn bale_grpc_unary(service: &str, method: &str, payload: Vec<u8>) -> Result<Vec<
     unframe_grpc_web(&bytes)
 }
 
+fn bale_grpc_unary(service: &str, method: &str, payload: Vec<u8>) -> Result<Vec<u8>, String> {
+    match bale_grpc_unary_with_version(service, method, &payload, BALE_APP_VERSION) {
+        Ok(data) => Ok(data),
+        Err(err)
+            if err.to_ascii_lowercase().contains("version")
+                || err.to_ascii_lowercase().contains("update")
+                || err.to_ascii_lowercase().contains("outdated")
+                || err.contains("نسخه") =>
+        {
+            bale_grpc_unary_with_version(service, method, &payload, BALE_APP_VERSION_FALLBACK)
+        }
+        Err(err) => Err(err),
+    }
+}
+
 pub fn request_otp_live(
     brand: Brand,
     phone_raw: &str,
@@ -356,7 +395,7 @@ pub fn request_otp_live(
             w.write_int32(2, BALE_WEB_APP_ID);
             w.write_string(3, BALE_WEB_API_KEY);
             w.write_bytes(4, &device_hash);
-            w.write_string(5, "Bale Plus Native");
+            w.write_string(5, "Chrome 135 (Web)");
             w.write_string(7, "fa");
 
             let resp = bale_grpc_unary("bale.auth.v1.Auth", "StartPhoneAuth", w.into_bytes())?;
