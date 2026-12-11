@@ -445,7 +445,19 @@ pub fn verify_otp_live(
     code: &str,
     phone: &str,
 ) -> Result<VerifyOutcome, String> {
-    let trimmed = code.trim();
+    let mut normalized_code = String::new();
+    for ch in code.chars() {
+        let mapped = match ch {
+            '۰'..='۹' => char::from_u32('0' as u32 + (ch as u32 - '۰' as u32)),
+            '٠'..='٩' => char::from_u32('0' as u32 + (ch as u32 - '٠' as u32)),
+            '0'..='9' => Some(ch),
+            _ => None,
+        };
+        if let Some(d) = mapped {
+            normalized_code.push(d);
+        }
+    }
+    let trimmed = normalized_code.trim();
     if trimmed.len() < 4 {
         return Err("کد تایید واردشده کوتاه است.".into());
     }

@@ -82,6 +82,7 @@ enum Msg {
     AuthPasswordChanged(String),
     AuthSubmitPhone,
     AuthSubmitOtp,
+    AuthResendOtp,
     AuthSubmitPassword,
     AuthCompleted(CoreSnapshot),
     AuthReset,
@@ -453,6 +454,24 @@ impl App {
                         let (tx, rx) = iced::futures::channel::oneshot::channel();
                         std::thread::spawn(move || {
                             let snap = NativeCore::global().auth_verify_otp(&code);
+                            let _ = tx.send(snap);
+                        });
+                        rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
+                    },
+                    Msg::AuthCompleted,
+                );
+            }
+            Msg::AuthResendOtp => {
+                if self.auth_loading {
+                    return iced::Task::none();
+                }
+                self.auth_loading = true;
+                self.auth_otp.clear();
+                return iced::Task::perform(
+                    async move {
+                        let (tx, rx) = iced::futures::channel::oneshot::channel();
+                        std::thread::spawn(move || {
+                            let snap = NativeCore::global().auth_resend_otp();
                             let _ = tx.send(snap);
                         });
                         rx.await.unwrap_or_else(|_| NativeCore::global().snapshot())
@@ -1445,9 +1464,15 @@ impl App {
                             .padding([11, 28]),
                     )
                     .push(
-                        button(text("تغییر شماره موبایل").size(12).color(pal.text_sub))
-                            .on_press(Msg::AuthReset)
-                            .padding([6, 12]),
+                        row![
+                            button(text("ارسال مجدد کد جدید").size(12).color(pal.accent))
+                                .on_press(Msg::AuthResendOtp)
+                                .padding([6, 12]),
+                            button(text("تغییر شماره موبایل").size(12).color(pal.text_sub))
+                                .on_press(Msg::AuthReset)
+                                .padding([6, 12]),
+                        ]
+                        .spacing(12),
                     );
             }
             "password" => {

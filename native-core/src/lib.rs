@@ -221,19 +221,31 @@ impl NativeCore {
 
     fn load_from_disk(data_dir: Option<&PathBuf>) -> Option<CoreSnapshot> {
         let path = Self::storage_file(data_dir)?;
+        let mut loaded = None;
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(snap) = serde_json::from_str::<CoreSnapshot>(&raw) {
-                return Some(snap);
+                loaded = Some(snap);
             }
         }
-        // Fallback to backup file if primary was corrupted mid-write
-        let bak = path.with_extension("json.bak");
-        if let Ok(raw) = fs::read_to_string(&bak) {
-            if let Ok(snap) = serde_json::from_str::<CoreSnapshot>(&raw) {
-                return Some(snap);
+        if loaded.is_none() {
+            // Fallback to backup file if primary was corrupted mid-write
+            let bak = path.with_extension("json.bak");
+            if let Ok(raw) = fs::read_to_string(&bak) {
+                if let Ok(snap) = serde_json::from_str::<CoreSnapshot>(&raw) {
+                    loaded = Some(snap);
+                }
             }
         }
-        None
+        // Never resume a stale/expired OTP transaction across app restarts
+        if let Some(ref mut snap) = loaded {
+            if !snap.signed_in && snap.auth.step != "phone" {
+                snap.auth.step = "phone".to_string();
+                snap.auth.transaction_hash = None;
+                snap.auth.error_message = None;
+                snap.auth.status_message = "برای دریافت کد تایید جدید، شماره موبایل را تایید کنید.".to_string();
+            }
+        }
+        loaded
     }
 
     fn persist(&self, snap: &CoreSnapshot) {
@@ -723,7 +735,10 @@ impl NativeCore {
 
     pub fn auth_request_otp(&self, phone_raw: &str) -> CoreSnapshot {
         let (brand, dev_hash) = {
-            let g = self.lock_state();
+            let mut g = self.lock_state();
+            // Always clear any stale transaction_hash before requesting a fresh code
+            g.auth.transaction_hash = None;
+            g.auth.error_message = None;
             (g.brand, g.device_hash.clone())
         };
         let res = auth::request_otp_live(brand, phone_raw, &dev_hash);
@@ -746,23 +761,38 @@ impl NativeCore {
         guard.clone()
     }
 
+    pub fn auth_resend_otp(&self) -> CoreSnapshot {
+        let phone = {
+            let g = self.lock_state();
+            g.auth.phone.clone()
+        };
+        if phone.is_empty() {
+            return self.auth_reset_step();
+        }
+        self.auth_request_otp(&phone)
+    }
+
     pub fn auth_verify_otp(&self, code: &str) -> CoreSnapshot {
-        let (brand, tx_hash, phone) = {
+        let (brand, tx_hash, phone, dev_hash) = {
             let g = self.lock_state();
             (
                 g.brand,
                 g.auth.transaction_hash.clone().unwrap_or_default(),
                 g.auth.phone.clone(),
+                g.device_hash.clone(),
             )
         };
+        if tx_hash.is_empty() {
+            return self.auth_resend_otp();
+        }
         let res = auth::verify_otp_live(brand, &tx_hash, code, &phone);
-        let mut guard = self.lock_state();
         match res {
             Ok(auth::VerifyOutcome::Authenticated {
                 user_id,
                 display_name,
                 jwt,
             }) => {
+                let mut guard = self.lock_state();
                 guard.signed_in = true;
                 guard.display_name = display_name.clone();
                 guard.phone = format!("+{phone}");
@@ -775,18 +805,53 @@ impl NativeCore {
                 guard.auth.status_message = "ورود امن با موفقیت انجام شد.".to_string();
                 guard.auth.error_message = None;
                 guard.privacy.allowed_count += 1;
+                self.persist(&guard);
+                guard.clone()
             }
             Ok(auth::VerifyOutcome::NeedsPassword) => {
+                let mut guard = self.lock_state();
                 guard.auth.step = "password".to_string();
                 guard.auth.status_message = "تایید دو مرحله‌ای فعال است؛ گذرواژه را وارد کنید.".to_string();
                 guard.auth.error_message = None;
+                self.persist(&guard);
+                guard.clone()
             }
             Err(err) => {
+                let lower = err.to_ascii_lowercase();
+                let is_expired = lower.contains("expired")
+                    || lower.contains("phone_code_expired")
+                    || lower.contains("transaction")
+                    || lower.contains("(3)");
+                if is_expired && !phone.is_empty() {
+                    // Automatically request a brand new OTP code instead of trapping the user on an expired code!
+                    let resend = auth::request_otp_live(brand, &phone, &dev_hash);
+                    let mut guard = self.lock_state();
+                    match resend {
+                        Ok((normalized, new_tx, _)) => {
+                            guard.auth.phone = normalized;
+                            guard.auth.transaction_hash = Some(new_tx);
+                            guard.auth.step = "otp".to_string();
+                            guard.auth.status_message =
+                                "کد قبلی منقضی شده بود؛ کد تایید جدید به شماره شما ارسال شد. لطفاً کد جدید را وارد کنید.".to_string();
+                            guard.auth.error_message = None;
+                        }
+                        Err(resend_err) => {
+                            guard.auth.transaction_hash = None;
+                            guard.auth.step = "phone".to_string();
+                            guard.auth.error_message = Some(format!(
+                                "کد قبلی منقضی شد و ارسال مجدد ناموفق بود: {resend_err}"
+                            ));
+                        }
+                    }
+                    self.persist(&guard);
+                    return guard.clone();
+                }
+                let mut guard = self.lock_state();
                 guard.auth.error_message = Some(err);
+                self.persist(&guard);
+                guard.clone()
             }
         }
-        self.persist(&guard);
-        guard.clone()
     }
 
     pub fn auth_verify_password(&self, password: &str) -> CoreSnapshot {
@@ -1102,6 +1167,7 @@ mod android_jni {
             "rotate_hash" => NativeCore::global().rotate_device_hash(),
             "wipe" => NativeCore::global().wipe_all(),
             "auth_reset" => NativeCore::global().auth_reset_step(),
+            "auth_resend" => NativeCore::global().auth_resend_otp(),
             "auth_demo" => NativeCore::global().auth_enter_demo(),
             "auth_logout" => NativeCore::global().auth_logout(),
             _ => NativeCore::global().snapshot(),
