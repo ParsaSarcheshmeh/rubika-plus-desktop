@@ -525,47 +525,60 @@ fn rubika_client_meta() -> serde_json::Value {
     })
 }
 
-fn rubika_discover_api_url(client: &Client) -> String {
-    let fallback = "https://messengerg2c1.iranlms.ir".to_string();
+fn rubika_discover_api_urls(client: &Client) -> Vec<String> {
+    let mut urls: Vec<String> = Vec::new();
     let body = serde_json::json!({
         "api_version": "4",
         "client": rubika_client_meta(),
         "method": "getDCs"
     });
-    let Ok(bytes) = serde_json::to_vec(&body) else {
-        return fallback;
-    };
-    let Ok(resp) = client
-        .post("https://getdcmess.iranlms.ir/")
-        .header("Content-Type", "application/json")
-        .header("Content-Length", bytes.len().to_string())
-        .header("Origin", "https://web.rubika.ir")
-        .header("Referer", "https://web.rubika.ir/")
-        .body(bytes)
-        .send()
-    else {
-        return fallback;
-    };
-    let Ok(val) = resp.json::<serde_json::Value>() else {
-        return fallback;
-    };
-    if let Some(def) = val["data"]["default_api"].as_str() {
-        if let Some(url) = val["data"]["APIs"][def].as_str() {
-            if url.starts_with("https://") {
-                return url.to_string();
-            }
-        }
-    }
-    if let Some(obj) = val["data"]["APIs"].as_object() {
-        for (_, v) in obj {
-            if let Some(url) = v.as_str() {
-                if url.starts_with("https://") {
-                    return url.to_string();
+    if let Ok(bytes) = serde_json::to_vec(&body) {
+        if let Ok(resp) = client
+            .post("https://getdcmess.iranlms.ir/")
+            .header("Content-Type", "application/json")
+            .header("Content-Length", bytes.len().to_string())
+            .header("Origin", "https://web.rubika.ir")
+            .header("Referer", "https://web.rubika.ir/")
+            .body(bytes)
+            .send()
+        {
+            if let Ok(val) = resp.json::<serde_json::Value>() {
+                // Live Rubika v6 schema: data.default_api_urls (array of active DCs)
+                if let Some(arr) = val["data"]["default_api_urls"].as_array() {
+                    for item in arr {
+                        if let Some(u) = item.as_str() {
+                            if u.starts_with("https://") && !urls.contains(&u.to_string()) {
+                                urls.push(u.to_string());
+                            }
+                        }
+                    }
+                }
+                // Legacy schema fallback: data.default_api + data.APIs
+                if let Some(def) = val["data"]["default_api"].as_str() {
+                    if let Some(u) = val["data"]["APIs"][def].as_str() {
+                        if u.starts_with("https://") && !urls.contains(&u.to_string()) {
+                            urls.push(u.to_string());
+                        }
+                    }
+                }
+                if let Some(obj) = val["data"]["APIs"].as_object() {
+                    for (_, v) in obj {
+                        if let Some(u) = v.as_str() {
+                            if u.starts_with("https://") && !urls.contains(&u.to_string()) {
+                                urls.push(u.to_string());
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    fallback
+    if urls.is_empty() {
+        urls.push("https://messengerg2c655.iranlms.ir".to_string());
+        urls.push("https://messengerg2c760.iranlms.ir".to_string());
+        urls.push("https://messengerg2c1.iranlms.ir".to_string());
+    }
+    urls
 }
 
 fn rubika_call_tmp(
@@ -655,31 +668,45 @@ fn rubika_send_code_live(phone: &str) -> Result<(String, String, String), String
         .build()
         .map_err(|e| format!("خطا در ساخت کلاینت شبکه: {e}"))?;
 
-    let api_url = rubika_discover_api_url(&client);
-    let tmp = crate::rubika_crypto::random_tmp_session();
-    let res = rubika_call_tmp(
-        &api_url,
-        &tmp,
-        "sendCode",
-        serde_json::json!({
-            "phone_number": phone,
-            "send_type": "SMS"
-        }),
-    )?;
+    let api_urls = rubika_discover_api_urls(&client);
+    let mut last_err = "هیچ سرور روبیکا پاسخ نداد؛ اتصال اینترنت را بررسی کنید.".to_string();
 
-    let hash = res["data"]["phone_code_hash"]
-        .as_str()
-        .unwrap_or("")
-        .to_string();
-    if hash.is_empty() {
-        return Err("کد تایید از سرور روبیکا دریافت نشد؛ دوباره تلاش کنید.".into());
+    for api_url in api_urls.iter().take(3) {
+        let tmp = crate::rubika_crypto::random_tmp_session();
+        match rubika_call_tmp(
+            api_url,
+            &tmp,
+            "sendCode",
+            serde_json::json!({
+                "phone_number": phone,
+                "send_type": "SMS"
+            }),
+        ) {
+            Ok(res) => {
+                if res["data"]["status"].as_str() == Some("SendPassKey") {
+                    return Err("این حساب روبیکا دارای تایید دو مرحله‌ای (PassKey) است؛ ابتدا رمز دو مرحله‌ای را موقتاً بررسی کنید.".into());
+                }
+                let hash = res["data"]["phone_code_hash"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                if !hash.is_empty() {
+                    let packed_tx = format!("{tmp}|{api_url}|{hash}");
+                    return Ok((
+                        phone.to_string(),
+                        packed_tx,
+                        "کد تایید پیامکی روبیکا ارسال شد.".into(),
+                    ));
+                }
+                last_err = "کد تایید از سرور روبیکا دریافت نشد؛ دوباره تلاش کنید.".into();
+            }
+            Err(e) => {
+                last_err = e;
+            }
+        }
     }
-    let packed_tx = format!("{tmp}|{api_url}|{hash}");
-    Ok((
-        phone.to_string(),
-        packed_tx,
-        "کد تایید پیامکی روبیکا ارسال شد.".into(),
-    ))
+
+    Err(last_err)
 }
 
 fn rubika_sign_in_live(packed_tx: &str, code: &str, phone: &str) -> Result<VerifyOutcome, String> {
