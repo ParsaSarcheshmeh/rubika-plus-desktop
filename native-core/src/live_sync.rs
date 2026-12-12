@@ -20,19 +20,22 @@ fn rubika_client_meta() -> Value {
     })
 }
 
-fn call_signed(auth: &AuthState, method: &str, input: Value) -> Result<Value, String> {
-    let token = auth
-        .jwt_token
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "توکن نشست روبیکا موجود نیست؛ دوباره وارد شوید.".to_string())?;
-    let pem = auth.private_key_pem.as_deref().unwrap_or("");
-    let api_url = auth
-        .api_url
-        .as_deref()
-        .filter(|s| s.starts_with("https://"))
-        .unwrap_or("https://messengerg2c655.iranlms.ir");
+fn ensure_trailing_slash(url: &str) -> String {
+    if url.ends_with('/') {
+        url.to_string()
+    } else {
+        format!("{url}/")
+    }
+}
 
+fn call_signed_raw(
+    api_url: &str,
+    token: &str,
+    pem: &str,
+    method: &str,
+    input: Value,
+) -> Result<Value, String> {
+    let target_url = ensure_trailing_slash(api_url);
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(18))
@@ -61,7 +64,7 @@ fn call_signed(auth: &AuthState, method: &str, input: Value) -> Result<Value, St
     let bytes = serde_json::to_vec(&envelope).map_err(|e| e.to_string())?;
 
     let resp = client
-        .post(api_url)
+        .post(&target_url)
         .header("Content-Type", "application/json")
         .header("Content-Length", bytes.len().to_string())
         .header("Origin", "https://web.rubika.ir")
@@ -81,10 +84,88 @@ fn call_signed(auth: &AuthState, method: &str, input: Value) -> Result<Value, St
         raw
     };
     if parsed.get("status").and_then(|v| v.as_str()) != Some("OK") {
-        let det = parsed.get("status_det").and_then(|v| v.as_str()).unwrap_or("UNKNOWN");
+        let det = parsed
+            .get("status_det")
+            .and_then(|v| v.as_str())
+            .unwrap_or("UNKNOWN");
         return Err(format!("خطای روبیکا: {det}"));
     }
     Ok(parsed)
+}
+
+pub fn register_device_live(
+    api_url: &str,
+    token: &str,
+    private_key_pem: &str,
+    device_hash_seed: &str,
+) -> Result<(), String> {
+    let extracted_digits: String = device_hash_seed
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .take(18)
+        .collect();
+    let device_hash = if extracted_digits.is_empty() {
+        "2135000000".to_string()
+    } else {
+        format!("2{extracted_digits}")
+    };
+    let input = json!({
+        "token": "",
+        "lang_code": "fa",
+        "token_type": "Web",
+        "app_version": "WB_4.4.34",
+        "system_version": "Linux",
+        "device_model": "Chrome 135",
+        "device_hash": device_hash,
+        "is_multi_account": false
+    });
+    let res = call_signed_raw(api_url, token, private_key_pem, "registerDevice", input)?;
+    if res.get("status").and_then(|v| v.as_str()) != Some("OK") {
+        let det = res
+            .get("status_det")
+            .and_then(|v| v.as_str())
+            .unwrap_or("UNKNOWN");
+        return Err(format!("خطا در ثبت دستگاه روبیکا ({det})"));
+    }
+    Ok(())
+}
+
+fn call_signed(auth: &AuthState, method: &str, input: Value) -> Result<Value, String> {
+    let token = auth
+        .jwt_token
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "توکن نشست روبیکا موجود نیست؛ دوباره وارد شوید.".to_string())?;
+    let pem = auth.private_key_pem.as_deref().unwrap_or("");
+    let api_url = auth
+        .api_url
+        .as_deref()
+        .filter(|s| s.starts_with("https://"))
+        .unwrap_or("https://messengerg2c655.iranlms.ir");
+
+    match call_signed_raw(api_url, token, pem, method, input.clone()) {
+        Ok(val) => Ok(val),
+        Err(err)
+            if err.contains("NOT_REGISTERED")
+                && method != "registerDevice"
+                && !pem.is_empty() =>
+        {
+            if register_device_live(api_url, token, pem, "2135000000").is_ok() {
+                if let Ok(retry_val) = call_signed_raw(api_url, token, pem, method, input) {
+                    return Ok(retry_val);
+                }
+            }
+            Err(
+                "SESSION_NOT_REGISTERED: نشست روبیکا منقضی شده یا ثبت نشده است؛ لطفاً دوباره با شماره موبایل وارد شوید."
+                    .to_string(),
+            )
+        }
+        Err(err) if err.contains("NOT_REGISTERED") => Err(
+            "SESSION_NOT_REGISTERED: نشست روبیکا منقضی شده یا ثبت نشده است؛ لطفاً دوباره با شماره موبایل وارد شوید."
+                .to_string(),
+        ),
+        Err(err) => Err(err),
+    }
 }
 
 fn format_rubika_time(v: &Value) -> String {

@@ -1473,10 +1473,15 @@ impl NativeCore {
         let mut guard = self.lock_state();
         match res {
             Ok((normalized, tx_hash, msg)) => {
+                let is_passkey = tx_hash.starts_with("PASSKEY_REQUIRED|");
                 guard.phone = format!("+{normalized}");
                 guard.auth.phone = normalized;
                 guard.auth.transaction_hash = Some(tx_hash);
-                guard.auth.step = "otp".to_string();
+                guard.auth.step = if is_passkey {
+                    "password".to_string()
+                } else {
+                    "otp".to_string()
+                };
                 guard.auth.status_message = msg;
                 guard.auth.error_message = None;
                 guard.privacy.allowed_count += 1;
@@ -1511,13 +1516,21 @@ impl NativeCore {
         let res = auth::request_otp_live_mode(brand, &phone, &dev_hash, true);
         let mut guard = self.lock_state();
         match res {
-            Ok((normalized, tx_hash, _)) => {
+            Ok((normalized, tx_hash, msg)) => {
+                let is_passkey = tx_hash.starts_with("PASSKEY_REQUIRED|");
                 guard.phone = format!("+{normalized}");
                 guard.auth.phone = normalized;
                 guard.auth.transaction_hash = Some(tx_hash);
-                guard.auth.step = "otp".to_string();
-                guard.auth.status_message =
-                    "کد تایید جدید (پیامکی) به شماره شما ارسال شد.".to_string();
+                guard.auth.step = if is_passkey {
+                    "password".to_string()
+                } else {
+                    "otp".to_string()
+                };
+                guard.auth.status_message = if is_passkey {
+                    msg
+                } else {
+                    "کد تایید جدید (پیامکی) به شماره شما ارسال شد.".to_string()
+                };
                 guard.auth.error_message = None;
                 guard.privacy.allowed_count += 1;
             }
@@ -1578,6 +1591,18 @@ impl NativeCore {
                 guard.auth.step = "password".to_string();
                 guard.auth.status_message =
                     "تایید دو مرحله‌ای فعال است؛ گذرواژه را وارد کنید.".to_string();
+                guard.auth.error_message = None;
+                self.persist(&mut guard);
+                guard.clone()
+            }
+            Ok(auth::VerifyOutcome::NeedsOtp {
+                tx_hash,
+                status_message,
+            }) => {
+                let mut guard = self.lock_state();
+                guard.auth.transaction_hash = Some(tx_hash);
+                guard.auth.step = "otp".to_string();
+                guard.auth.status_message = status_message;
                 guard.auth.error_message = None;
                 self.persist(&mut guard);
                 guard.clone()
@@ -1663,6 +1688,15 @@ impl NativeCore {
             Ok(auth::VerifyOutcome::NeedsPassword) => {
                 guard.auth.error_message = Some("گذرواژه نادرست است.".into());
             }
+            Ok(auth::VerifyOutcome::NeedsOtp {
+                tx_hash,
+                status_message,
+            }) => {
+                guard.auth.transaction_hash = Some(tx_hash);
+                guard.auth.step = "otp".to_string();
+                guard.auth.status_message = status_message;
+                guard.auth.error_message = None;
+            }
             Err(err) => {
                 let lower = err.to_ascii_lowercase();
                 if lower.contains("expired") || lower.contains("transaction") {
@@ -1699,6 +1733,27 @@ impl NativeCore {
         guard.auth.error_message = None;
         guard.auth.status_message = "حالت پیش‌نمایش آفلاین فعال است.".to_string();
         self.persist(&mut guard);
+        guard.clone()
+    }
+
+    fn handle_sync_error(&self, err: String) -> CoreSnapshot {
+        let mut guard = self.lock_state();
+        if err.contains("SESSION_NOT_REGISTERED") {
+            guard.signed_in = false;
+            guard.auth.authenticated = false;
+            guard.auth.mode = "signed_out".to_string();
+            guard.auth.step = "phone".to_string();
+            guard.auth.jwt_token = None;
+            guard.auth.private_key_pem = None;
+            guard.auth.transaction_hash = None;
+            guard.auth.error_message = Some(
+                "نشست روبیکا معتبر نیست یا منقضی شده است؛ لطفاً دوباره با شماره موبایل وارد شوید."
+                    .into(),
+            );
+            self.persist(&mut guard);
+        } else {
+            guard.auth.error_message = Some(err);
+        }
         guard.clone()
     }
 
@@ -1746,11 +1801,7 @@ impl NativeCore {
                 self.persist(&mut guard);
                 guard.clone()
             }
-            Err(err) => {
-                let mut guard = self.lock_state();
-                guard.auth.error_message = Some(err);
-                guard.clone()
-            }
+            Err(err) => self.handle_sync_error(err),
         }
     }
 
@@ -1788,11 +1839,7 @@ impl NativeCore {
                 self.persist(&mut guard);
                 guard.clone()
             }
-            Err(err) => {
-                let mut guard = self.lock_state();
-                guard.auth.error_message = Some(err);
-                guard.clone()
-            }
+            Err(err) => self.handle_sync_error(err),
         }
     }
 

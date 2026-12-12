@@ -66,6 +66,8 @@ pub fn normalize_ir_phone(raw: &str) -> Result<String, String> {
     }
     if digits.starts_with("0098") {
         digits = digits[2..].to_string();
+    } else if digits.starts_with("9809") && digits.len() == 13 {
+        digits = format!("98{}", &digits[3..]);
     } else if digits.starts_with("09") && digits.len() == 11 {
         digits = format!("98{}", &digits[1..]);
     } else if digits.starts_with('9') && digits.len() == 10 {
@@ -485,6 +487,10 @@ pub enum VerifyOutcome {
         api_url: Option<String>,
     },
     NeedsPassword,
+    NeedsOtp {
+        tx_hash: String,
+        status_message: String,
+    },
 }
 
 pub fn verify_otp_live(
@@ -627,8 +633,13 @@ fn rubika_call_tmp(
     });
     let env_bytes = serde_json::to_vec(&envelope).map_err(|e| e.to_string())?;
 
+    let target_url = if api_url.ends_with('/') {
+        api_url.to_string()
+    } else {
+        format!("{api_url}/")
+    };
     let resp = client
-        .post(api_url)
+        .post(&target_url)
         .header("Content-Type", "application/json")
         .header("Content-Length", env_bytes.len().to_string())
         .header("Origin", "https://web.rubika.ir")
@@ -664,6 +675,12 @@ fn rubika_call_tmp(
             .and_then(|v| v.as_str())
             .unwrap_or("UNKNOWN");
         let lower = det.to_ascii_lowercase();
+        if det == "NOT_REGISTERED" || lower.contains("not_registered") {
+            return Err(
+                "NOT_REGISTERED: نشست موقت معتبر نیست یا این شماره هنوز در روبیکا ثبت‌نام نشده است."
+                    .into(),
+            );
+        }
         if lower.contains("expired") || lower.contains("code_is_used") {
             return Err(format!("PHONE_CODE_EXPIRED (Rubika): {det}"));
         }
@@ -698,12 +715,38 @@ fn rubika_send_code_live(phone: &str) -> Result<(String, String, String), String
             "sendCode",
             serde_json::json!({
                 "phone_number": phone,
+                "pass_key": serde_json::Value::Null,
                 "send_type": "SMS"
             }),
         ) {
             Ok(res) => {
-                if res["data"]["status"].as_str() == Some("SendPassKey") {
-                    return Err("این حساب روبیکا دارای تایید دو مرحله‌ای (PassKey) است؛ ابتدا رمز دو مرحله‌ای را موقتاً بررسی کنید.".into());
+                match res["data"]["status"].as_str() {
+                    Some("SendPassKey") => {
+                        let hint = res["data"]["hint_pass_key"]
+                            .as_str()
+                            .unwrap_or("")
+                            .trim();
+                        let msg = if hint.is_empty() {
+                            "این حساب دارای رمز دو مرحله‌ای (PassKey) است؛ گذرواژه خود را وارد کنید."
+                                .to_string()
+                        } else {
+                            format!(
+                                "این حساب دارای رمز دو مرحله‌ای است؛ گذرواژه را وارد کنید (راهنما: {hint})."
+                            )
+                        };
+                        return Ok((
+                            phone.to_string(),
+                            format!("PASSKEY_REQUIRED|{tmp}|{api_url}"),
+                            msg,
+                        ));
+                    }
+                    Some("NoUser") | Some("UserNotFound") => {
+                        return Err(
+                            "این شماره موبایل در روبیکا حساب کاربری ندارد؛ ابتدا در اپلیکیشن رسمی روبیکا ثبت‌نام کنید."
+                                .into(),
+                        );
+                    }
+                    _ => {}
                 }
                 let hash = res["data"]["phone_code_hash"]
                     .as_str()
@@ -750,18 +793,53 @@ fn rubika_sign_in_live(packed_tx: &str, code: &str, phone: &str) -> Result<Verif
         }),
     )?;
 
+    match res["data"]["status"].as_str() {
+        Some("CodeIsInvalid") => {
+            return Err("کد تایید روبیکا اشتباه است؛ دوباره بررسی کنید.".into());
+        }
+        Some("CodeIsUsed") | Some("CodeIsExpired") => {
+            return Err("PHONE_CODE_EXPIRED (Rubika): CodeIsUsed".into());
+        }
+        Some("NoUser") | Some("UserNotFound") => {
+            return Err(
+                "این شماره موبایل در روبیکا حساب کاربری ندارد؛ ابتدا در اپلیکیشن رسمی روبیکا ثبت‌نام کنید."
+                    .into(),
+            );
+        }
+        _ => {}
+    }
+
     let enc_auth = res["data"]["auth"]
         .as_str()
         .ok_or_else(|| "توکن نشست در پاسخ ورود روبیکا یافت نشد.".to_string())?;
     let auth = crate::rubika_crypto::decrypt_oaep_auth(enc_auth, &kp.private_key_pem)?;
+
+    // Rubika v6 requires calling registerDevice with the newly minted session before getChats/other methods,
+    // otherwise every API call fails with ERROR_ACTION / NOT_REGISTERED.
+    if let Err(_first_err) =
+        crate::live_sync::register_device_live(api_url, &auth, &kp.private_key_pem, tmp)
+    {
+        crate::live_sync::register_device_live(api_url, &auth, &kp.private_key_pem, tmp)?;
+    }
+
     let first_name = res["data"]["user"]["first_name"]
         .as_str()
-        .unwrap_or("کاربر روبیکا")
-        .to_string();
+        .unwrap_or("")
+        .trim();
+    let last_name = res["data"]["user"]["last_name"]
+        .as_str()
+        .unwrap_or("")
+        .trim();
+    let full_name = format!("{first_name} {last_name}").trim().to_string();
+    let display_name = if full_name.is_empty() {
+        "کاربر روبیکا".to_string()
+    } else {
+        full_name
+    };
 
     Ok(VerifyOutcome::Authenticated {
         user_id: 20001,
-        display_name: first_name,
+        display_name,
         jwt: auth,
         private_key_pem: Some(kp.private_key_pem),
         api_url: Some(api_url.to_string()),
@@ -786,7 +864,49 @@ pub fn verify_password_live(
             let resp = bale_grpc_unary("bale.auth.v1.Auth", "ValidatePassword", w.into_bytes())?;
             parse_bale_auth_success(&resp, phone)
         }
-        Brand::Rubika => Err("ورود دو مرحله‌ای برای این حساب لازم نیست.".into()),
+        Brand::Rubika => {
+            if let Some(rest) = tx_hash.strip_prefix("PASSKEY_REQUIRED|") {
+                let mut parts = rest.splitn(2, '|');
+                let tmp = parts.next().unwrap_or("");
+                let api_url = parts.next().unwrap_or("https://messengerg2c655.iranlms.ir");
+                if tmp.is_empty() {
+                    return Err("نشست رمز دو مرحله‌ای منقضی شده است؛ دوباره شماره خود را وارد کنید.".into());
+                }
+                let res = rubika_call_tmp(
+                    api_url,
+                    tmp,
+                    "sendCode",
+                    serde_json::json!({
+                        "phone_number": phone,
+                        "pass_key": password,
+                        "send_type": "SMS"
+                    }),
+                )?;
+                match res["data"]["status"].as_str() {
+                    Some("SendPassKey") | Some("InvalidPassKey") => Ok(VerifyOutcome::NeedsPassword),
+                    Some("OK") => {
+                        let hash = res["data"]["phone_code_hash"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_string();
+                        if hash.is_empty() {
+                            return Err("کد تایید از سرور روبیکا دریافت نشد؛ دوباره تلاش کنید.".into());
+                        }
+                        Ok(VerifyOutcome::NeedsOtp {
+                            tx_hash: format!("{tmp}|{api_url}|{hash}"),
+                            status_message: "گذرواژه دو مرحله‌ای تایید شد؛ کد تایید پیامکی ارسال شد."
+                                .into(),
+                        })
+                    }
+                    other => Err(format!(
+                        "خطا در تایید گذرواژه روبیکا ({})",
+                        other.unwrap_or("UNKNOWN")
+                    )),
+                }
+            } else {
+                Err("ورود دو مرحله‌ای برای این حساب لازم نیست.".into())
+            }
+        }
         Brand::Eitaa => Ok(VerifyOutcome::Authenticated {
             user_id: 10001,
             display_name: format!("کاربر ({phone})"),
@@ -832,4 +952,17 @@ fn parse_bale_auth_success(resp: &[u8], phone: &str) -> Result<VerifyOutcome, St
         private_key_pem: None,
         api_url: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_ir_phone_handles_common_variants() {
+        assert_eq!(normalize_ir_phone("09123456789").unwrap(), "989123456789");
+        assert_eq!(normalize_ir_phone("+98 0912 345 6789").unwrap(), "989123456789");
+        assert_eq!(normalize_ir_phone("9809123456789").unwrap(), "989123456789");
+        assert_eq!(normalize_ir_phone("۰۹۱۲۳۴۵۶۷۸۹").unwrap(), "989123456789");
+    }
 }

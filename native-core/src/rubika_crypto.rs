@@ -1,7 +1,12 @@
 //! MessengerGo v6 cryptographic primitives for Rubika (`web.rubika.ir`).
 
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use base64::{
+    engine::general_purpose::{
+        STANDARD as B64, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD,
+    },
+    Engine as _,
+};
 use pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
 use rand::Rng;
 use rsa::pkcs1v15::SigningKey;
@@ -87,8 +92,12 @@ pub fn encrypt_payload(json_str: &str, auth_key: &str) -> Result<String, String>
 pub fn decrypt_payload(data_enc: &str, auth_key: &str) -> Result<String, String> {
     let secret = create_secret_passphrase(auth_key);
     let key_bytes = secret.as_bytes();
+    let trimmed = data_enc.trim();
     let mut ct = B64
-        .decode(data_enc.trim())
+        .decode(trimmed)
+        .or_else(|_| URL_SAFE.decode(trimmed))
+        .or_else(|_| STANDARD_NO_PAD.decode(trimmed))
+        .or_else(|_| URL_SAFE_NO_PAD.decode(trimmed))
         .map_err(|e| format!("Base64 decode error: {e}"))?;
     let cipher = Aes256CbcDec::new_from_slices(key_bytes, &ZERO_IV)
         .map_err(|e| format!("AES init error: {e}"))?;
@@ -107,9 +116,10 @@ pub fn generate_rsa_pair() -> Result<RsaKeyPair, String> {
     let mut rng = rand::thread_rng();
     let priv_key = RsaPrivateKey::new(&mut rng, 1024).map_err(|e| format!("RSA keygen: {e}"))?;
     let pub_key = RsaPublicKey::from(&priv_key);
-    let pub_pem = pub_key
+    let pub_pem_raw = pub_key
         .to_public_key_pem(LineEnding::LF)
         .map_err(|e| e.to_string())?;
+    let pub_pem = pub_pem_raw.trim_end();
     let priv_pem = priv_key
         .to_pkcs8_pem(LineEnding::LF)
         .map_err(|e| e.to_string())?
@@ -182,5 +192,36 @@ mod tests {
         let kp = generate_rsa_pair().unwrap();
         let sig = sign_data_enc("test_payload", &kp.private_key_pem).unwrap();
         assert!(!sig.is_empty());
+
+        let priv_key = RsaPrivateKey::from_pkcs8_pem(&kp.private_key_pem).unwrap();
+        let pub_key = RsaPublicKey::from(&priv_key);
+        let verifying_key = rsa::pkcs1v15::VerifyingKey::<Sha256>::new(pub_key);
+        let sig_bytes = B64.decode(&sig).unwrap();
+        let signature = rsa::pkcs1v15::Signature::try_from(sig_bytes.as_slice()).unwrap();
+        use rsa::signature::Verifier;
+        verifying_key.verify(b"test_payload", &signature).unwrap();
+    }
+
+    #[test]
+    fn public_key_pem_has_no_trailing_newline() {
+        let kp = generate_rsa_pair().unwrap();
+        // change_auth_type is an involution on ASCII digits/letters.
+        let b64 = change_auth_type(&kp.public_key_b64_transformed);
+        let pem_bytes = B64.decode(b64).unwrap();
+        let pem = String::from_utf8(pem_bytes).unwrap();
+        assert!(pem.starts_with("-----BEGIN PUBLIC KEY-----"));
+        assert!(pem.ends_with("-----END PUBLIC KEY-----"));
+        assert!(!pem.ends_with('\n'));
+    }
+
+    #[test]
+    fn urlsafe_base64_ciphertext_decrypts() {
+        let auth = "abcdefghijklmnopqrstuvwxyzabcdef";
+        let sample = r#"{"status":"OK","test":"url_safe_padding_check_123456"}"#;
+        let enc_std = encrypt_payload(sample, auth).unwrap();
+        let raw = B64.decode(&enc_std).unwrap();
+        let enc_urlsafe = URL_SAFE.encode(raw);
+        let dec = decrypt_payload(&enc_urlsafe, auth).unwrap();
+        assert_eq!(dec, sample);
     }
 }
